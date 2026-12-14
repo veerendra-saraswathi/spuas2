@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inspection replay</title><style>
+*{box-sizing:border-box}body{background:#101a22;color:#eef4f7;font:16px system-ui;margin:0 auto;max-width:1100px;padding:24px}h1{font-weight:600}header,nav,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}button,select{padding:8px 12px;border:1px solid #82949b;border-radius:5px;background:#203541;color:white}button:enabled,select{cursor:pointer}button:disabled{opacity:.5}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0}figure{margin:0;background:#20313b;padding:10px;border-radius:6px}img{width:100%;display:block}figcaption{margin-top:6px;font-variant-numeric:tabular-nums}input{max-width:100%}@media(max-width:640px){main{grid-template-columns:1fr}}
+</style><header><h1>Inspection replay</h1><span id="status"></span></header>
+<nav aria-label="Replay controls"><button id="play">Play</button><button id="next">Step</button><button id="reset">Reset</button>
+<label>Frame <input type="range" min="0" value="0" id="slider"></label>
+<label>Speed <select id="speed"><option value=".1">0.1×</option><option value="1" selected>1×</option></select></label></nav>
+<main id="views"></main><footer><button id="csv">Export CSV</button><button id="json">Export JSON</button></footer>
+<script id="capture" type="application/json">__CAPTURE__</script><script>
+const frames=JSON.parse(document.querySelector('#capture').textContent);
+const el=id=>document.getElementById(id);
+let index=0, timer=null;
+const last=frames.length-1;
+el('slider').max=last;
+function draw(){
+  const samples=frames[index], row=samples[0].row;
+  el('slider').value=index;
+  el('next').disabled=index===last;
+  el('status').textContent='Frame '+(index+1)+' / '+frames.length+' · '+(row.stamp_ns/1e9).toFixed(3)+' s · Light '+row.dome_intensity;
+  el('views').replaceChildren(...samples.map(({row,image})=>{
+    const box=document.createElement('figure'), img=document.createElement('img'), label=document.createElement('figcaption');
+    img.src=image; img.alt=row.view+' capture, frame '+row.frame;
+    label.textContent=row.view+' · luma '+row.crate_luma.toFixed(1)+' / 255 · depth '+row.crate_center_depth_m.toFixed(3)+' m';
+    box.append(img,label);return box;
+  }));
+}
+function pause(){clearTimeout(timer);timer=null;el('play').textContent='Play'}
+function schedule(){
+  if(index===last){pause();return}
+  const delay=(frames[index+1][0].row.stamp_ns-frames[index][0].row.stamp_ns)/1e6/Number(el('speed').value);
+  timer=setTimeout(()=>{index++;draw();schedule()},delay);
+}
+el('play').onclick=()=>{if(timer!==null){pause();return}if(index===last)index=0;draw();el('play').textContent='Pause';schedule()};
+el('next').onclick=()=>{pause();index=Math.min(last,index+1);draw()};
+el('reset').onclick=()=>{pause();index=0;draw()};
+el('slider').oninput=event=>{pause();index=Number(event.target.value);draw()};
+el('speed').onchange=()=>{if(timer!==null){clearTimeout(timer);schedule()}};
+function download(ext){
+  const rows=frames.flat().map(x=>x.row), keys=Object.keys(rows[0]);
+  const quote=value=>'"'+String(value).replaceAll('"','""')+'"';
+  const body=ext==='json'?JSON.stringify(rows,null,2):[keys,...rows.map(r=>keys.map(k=>r[k]))].map(line=>line.map(quote).join(',')).join('\r\n');
+  const url=URL.createObjectURL(new Blob([body],{type:ext==='json'?'application/json':'text/csv'}));
+  const a=document.createElement('a');a.href=url;a.download='inspection-samples.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+el('csv').onclick=()=>download('csv');el('json').onclick=()=>download('json');draw();
+</script></html>

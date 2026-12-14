@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Luxembourg terrain LOD</title>
+<style>*{box-sizing:border-box}body{max-width:900px;margin:auto;padding:24px;background:#122126;color:#e4f1ed;font:16px system-ui}h1{font-size:1.6rem}section{display:flex;align-items:center;gap:1em;flex-wrap:wrap}svg{width:100%;height:auto;background:#192e32;border-radius:8px;margin:1em 0}output{font-variant-numeric:tabular-nums}polygon{stroke:#28464a;stroke-width:.8;stroke-linejoin:round}</style>
+<h1>Luxembourg terrain</h1><section><label>Zoom <input id="zoom" type="range" min="0.45" max="1.8" step=".01" value="1"></label><label>Mesh <select id="mode"><option value="auto">Automatic</option><option value="0">Fine</option><option value="1">Medium</option><option value="2">Coarse</option></select></label></section>
+<svg viewBox="0 0 800 500" aria-label="Oblique elevation mesh"></svg><output id="stats"></output><p>Relief shown at 5× vertical scale. Elevation errors use the original metre values at all 81 raster sample locations.</p>
+<script>
+const [pts,levels]=__DATA__;
+const svg=document.querySelector('svg'),zoom=document.querySelector('#zoom'),mode=document.querySelector('#mode');
+const center=[0,1,2].map(k=>(Math.min(...pts.map(p=>p[k]))+Math.max(...pts.map(p=>p[k])))/2);
+function draw(){
+ const z=Number(zoom.value), level=levels[mode.value==='auto'?(z<.75?2:z<1.2?1:0):Number(mode.value)];
+ const faces=level.triangles.slice().sort((a,b)=>b.reduce((v,i)=>v+pts[i][1],0)-a.reduce((v,i)=>v+pts[i][1],0));
+ svg.replaceChildren(...faces.map(face=>{
+  const poly=document.createElementNS('http://www.w3.org/2000/svg','polygon');
+  const verts=face.map(i=>pts[i]);
+  poly.setAttribute('points',verts.map(([x,y,h])=>[400+z*.075*(x-center[0]+.35*(y-center[1])),250-z*.05*(.85*(y-center[1])+5*(h-center[2]))].join(',')).join(' '));
+  const m=verts.reduce((v,p)=>v+p[2],0)/3;
+  poly.setAttribute('fill','hsl('+(170-(m-200)*.45)+' 45% '+(30+(m-200)*.2)+'%)');return poly;
+ }));
+ document.querySelector('#stats').textContent=z.toFixed(2)+'× zoom · '+level.triangles.length+' triangles · max error '+level.maximum.toFixed(2)+' m · RMS '+level.rms.toFixed(2)+' m';
+}
+zoom.oninput=mode.onchange=draw;draw();
+</script></html>

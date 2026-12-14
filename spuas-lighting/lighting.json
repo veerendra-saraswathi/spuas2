@@ -1,0 +1,40 @@
+{
+  "resolution": [
+    640,
+    480
+  ],
+  "rate_hz": 10,
+  "frames": 3,
+  "cameras_m": {
+    "northwest": [
+      -1,
+      1,
+      6
+    ],
+    "northeast": [
+      1,
+      1,
+      6
+    ],
+    "southwest": [
+      -1,
+      -1,
+      6
+    ],
+    "southeast": [
+      1,
+      -1,
+      6
+    ]
+  },
+  "intensities": [
+    100,
+    400,
+    1000
+  ],
+  "crate_center_m": [
+    0,
+    0,
+    0.55
+  ]
+}

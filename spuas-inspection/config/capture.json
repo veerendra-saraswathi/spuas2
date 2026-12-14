@@ -1,0 +1,11 @@
+{
+  "seed": 7,
+  "resolution": [640, 480],
+  "rate_hz": 10,
+  "frames": 12,
+  "intensity_range": [300, 1000],
+  "cameras_m": {
+    "northwest": [-1, 1, 6], "northeast": [1, 1, 6],
+    "southwest": [-1, -1, 6], "southeast": [1, -1, 6]
+  }
+}

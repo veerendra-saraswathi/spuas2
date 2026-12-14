@@ -1,0 +1,483 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Globalization;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+public sealed class SpuasTrackPreview : EditorWindow
+{
+    // Pixel-centre georeference of the 9 x 9 Luxembourg OBJ, in row-major order.
+    const double West = 6.104166666666667, North = 49.85416666666667, Step = 1.0 / 120.0;
+    const int Side = 9;
+    const string Demo = "time_s,altitude_m,battery_pct,latitude_deg,longitude_deg\n" +
+        "0,20,100,49.82083333,6.1125\n60,20,99,49.82083333,6.12083333\n" +
+        "120,20,98,49.82083333,6.12916667\n180,20,97,,\n" +
+        "240,20,96,49.82083333,6.14583333\n300,20,95,49.82083333,6.15416667";
+    struct Sample
+    {
+        public double time;
+        public float altitude;
+        public double? battery, groundSpeed;
+        public double latitude, longitude, distance;
+        public int vertex, horizontal, vertical;
+        public float u, v;
+        public bool fixedGps;
+    }
+
+    static double Number(string text, int line)
+    {
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ||
+            double.IsNaN(value) || double.IsInfinity(value))
+            throw new FormatException("Invalid numeric field on line " + line);
+        return value;
+    }
+
+    static double GridCoordinate(double value, int line)
+    {
+        // Allow rounding of coordinates exported to eight decimal places.
+        if (value < -0.000001 || value > Side - 1 + 0.000001)
+            throw new FormatException("GPS fix outside the Luxembourg terrain on line " + line);
+        return Math.Abs(value - Math.Round(value)) < 0.000001 ? Math.Round(value) : value;
+    }
+
+    // Same spherical Earth radius and horizontal distance as the browser replay.
+    static double GroundDistance(Sample a, Sample b)
+    {
+        const double radians = Math.PI / 180;
+        double lat = Math.Sin((b.latitude - a.latitude) * radians / 2);
+        double lon = Math.Sin((b.longitude - a.longitude) * radians / 2);
+        double h = lat * lat + Math.Cos(a.latitude * radians) * Math.Cos(b.latitude * radians) * lon * lon;
+        return 2 * 6371008.8 * Math.Asin(Math.Sqrt(Math.Min(1, h)));
+    }
+
+    static Sample[] Parse(string csv)
+    {
+        using var reader = new StringReader(csv.Trim());
+        string[] header = reader.ReadLine()?.TrimStart('\uFEFF').Split(',') ?? Array.Empty<string>();
+        var columns = new Dictionary<string,int>();
+        for (int i = 0; i < header.Length; i++) columns.Add(header[i].Trim(), i);
+        foreach (string key in new[] {"time_s","altitude_m","latitude_deg","longitude_deg"})
+            if (!columns.ContainsKey(key)) throw new FormatException("Missing column: " + key);
+        var result = new List<Sample>();
+        string line;
+        while ((line = reader.ReadLine()) != null)
+        {
+            int n = result.Count + 2;
+            var fields = line.Split(',');
+            if (fields.Length != header.Length) throw new FormatException("Wrong field count on line " + n);
+            string Field(string key) => fields[columns[key]].Trim();
+            var sample = new Sample { time = Number(Field("time_s"), n), altitude = (float)Number(Field("altitude_m"), n) };
+            if (sample.time < 0 || (result.Count > 0 && sample.time <= result[result.Count-1].time))
+                throw new FormatException("Expected increasing nonnegative times on line " + n);
+            if (float.IsInfinity(sample.altitude)) throw new FormatException("Altitude out of range on line " + n);
+            if (columns.ContainsKey("battery_pct") && Field("battery_pct").Length > 0)
+            {
+                double battery = Number(Field("battery_pct"), n);
+                if (battery < 0 || battery > 100)
+                    throw new FormatException("Battery must be between 0 and 100 on line " + n);
+                sample.battery = battery;
+            }
+            string lat = Field("latitude_deg"), lon = Field("longitude_deg");
+            if ((lat.Length == 0) != (lon.Length == 0)) throw new FormatException("Incomplete GPS pair on line " + n);
+            if (lat.Length > 0)
+            {
+                sample.longitude = Number(lon, n);
+                sample.latitude = Number(lat, n);
+                double x = GridCoordinate((sample.longitude - West) / Step, n);
+                double y = GridCoordinate((North - sample.latitude) / Step, n);
+                int col = Math.Min((int)x, Side-2), row = Math.Min((int)y, Side-2);
+                double u = x-col, v = y-row;
+                bool upper = u+v <= 1;
+                // Match the two triangle faces in each cell of the source mesh.
+                sample.vertex = upper ? row*Side+col : (row+1)*Side+col+1;
+                int direction = upper ? 1 : -1;
+                sample.horizontal = sample.vertex+direction;
+                sample.vertical = sample.vertex+direction*Side;
+                sample.u = (float)(upper ? u : 1-u);
+                sample.v = (float)(upper ? v : 1-v);
+                sample.fixedGps = true;
+            }
+            if (result.Count > 0)
+            {
+                var prev = result[result.Count - 1];
+                sample.distance = prev.distance;
+                if (sample.fixedGps && prev.fixedGps)
+                {
+                    double metres = GroundDistance(prev, sample);
+                    sample.distance += metres;
+                    double speed = metres / (sample.time - prev.time);
+                    if (!double.IsInfinity(speed)) sample.groundSpeed = speed;
+                }
+            }
+            result.Add(sample);
+        }
+        if (result.Count == 0) throw new FormatException("The recording contains no samples.");
+        return result.ToArray();
+    }
+
+    const string ScenePath = "Assets/LuxembourgTerrain-ImportCheck.unity";
+    const string ModelPath = "Assets/LuxembourgTerrain.obj";
+    static readonly int[] Rates = { 1, 5, 10, 30, 60 };
+    static readonly string[] RateLabels = Array.ConvertAll(Rates, rate => rate + "×");
+    int rateIndex = Rates.Length - 1;
+    string runRate, completedRate;
+    int completedStart = -1;
+    string reportMessage;
+    string recordingPath;
+    int index, playbackStart;
+    string recordingSource;
+    bool playing;
+    double playhead, lastTick;
+    Vector3?[] anchors;
+    Transform terrain;
+    Sample[] samples;
+    string status = "Open the Luxembourg import scene, then load its anchors.";
+
+    [MenuItem("Tools/SPUAS/Luxembourg track preview")]
+    static void Open() => GetWindow<SpuasTrackPreview>("Track preview");
+
+    void OnEnable()
+    {
+        SceneView.duringSceneGui += Draw;
+        EditorApplication.update += Tick;
+    }
+
+    void OnDisable()
+    {
+        playing = false;
+        EditorApplication.update -= Tick;
+        SceneView.duringSceneGui -= Draw;
+        SceneView.RepaintAll();
+    }
+
+    void Seek(int target)
+    {
+        playing = false;
+        runRate = null;
+        playbackStart = index = target;
+        playhead = samples[target].time;
+    }
+
+    void Advance(double now)
+    {
+        playhead += (now - lastTick) * Rates[rateIndex];
+        lastTick = now;
+        while (index + 1 < samples.Length && samples[index + 1].time <= playhead)
+            index++;
+        if (index == samples.Length - 1)
+        {
+            int count = index - playbackStart + 1;
+            int gaps = 0;
+            for (int i = playbackStart; i <= index; i++)
+                if (!samples[i].fixedGps) gaps++;
+            completedStart = playbackStart;
+            completedRate = runRate;
+            Debug.Log($"SPUAS playback complete | {recordingSource} | samples {playbackStart}–{index} | " +
+                $"{samples[playbackStart].time}–{samples[index].time} s | {count-gaps} fixes | {gaps} missing GPS | {completedRate} | {samples[index].distance - samples[playbackStart].distance:F2} m");
+            Seek(index);
+        }
+    }
+
+    void TogglePlayback(double now)
+    {
+        if (playing)
+        {
+            Advance(now);
+            playing = false;
+            return;
+        }
+        if (index == samples.Length - 1) Seek(0);
+        runRate ??= RateLabels[rateIndex];
+        lastTick = now;
+        playing = true;
+    }
+
+    void ChangeRate(int next, double now)
+    {
+        if (next == rateIndex) return;
+        if (playing) Advance(now);
+        rateIndex = next;
+        if (runRate != null) runRate = "mixed";
+    }
+
+    void Tick()
+    {
+        if (!playing) return;
+        if (!terrain || terrain.gameObject.scene != SceneManager.GetActiveScene() ||
+            EditorApplication.isPlayingOrWillChangePlaymode)
+        {
+            playing = false;
+            Repaint();
+            return;
+        }
+        int previous = index;
+        Advance(EditorApplication.timeSinceStartup);
+        if (previous == index) return;
+        Repaint();
+        SceneView.RepaintAll();
+    }
+
+    void Load(string csv, string source, string path = null)
+    {
+        var parsed = Parse(csv);
+        var scene = SceneManager.GetActiveScene();
+        if (scene.path != ScenePath) throw new InvalidOperationException("Open LuxembourgTerrain-ImportCheck first.");
+        var root = Array.Find(scene.GetRootGameObjects(), obj => obj.name == "LuxembourgTerrain");
+        if (!root) throw new InvalidOperationException("LuxembourgTerrain is missing.");
+        var modelTransform = root.transform;
+        var vertices = new List<Vector3>();
+        foreach (var filter in root.GetComponentsInChildren<MeshFilter>())
+        {
+            var mesh = filter.sharedMesh;
+            if (!mesh || AssetDatabase.GetAssetPath(mesh) != ModelPath) continue;
+            foreach (var vertex in mesh.vertices)
+                vertices.Add(modelTransform.InverseTransformPoint(filter.transform.TransformPoint(vertex)));
+        }
+        var grid = new List<Vector3>();
+        foreach (var line in File.ReadLines(Path.Combine(Application.dataPath, "LuxembourgTerrain.obj")))
+        {
+            if (!line.StartsWith("v ", StringComparison.Ordinal)) continue;
+            var fields = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            grid.Add(new Vector3(float.Parse(fields[1], CultureInfo.InvariantCulture),
+                                 float.Parse(fields[2], CultureInfo.InvariantCulture),
+                                 float.Parse(fields[3], CultureInfo.InvariantCulture)));
+        }
+        if (grid.Count != Side*Side) throw new InvalidOperationException("Expected the Luxembourg 9 x 9 mesh.");
+        // Determine the OBJ importer's signed horizontal axes against all source vertices.
+        Vector3[] matched = null;
+        foreach (int sx in new[] {1,-1})
+        foreach (int sz in new[] {1,-1})
+        {
+            var candidate = new Vector3[grid.Count];
+            bool valid = true;
+            for (int i=0; i<grid.Count; i++)
+            {
+                var p = grid[i];
+                var target = new Vector3(sx*p.x,p.y,sz*p.z);
+                int j = vertices.FindIndex(v => (v-target).sqrMagnitude < 0.0004f);
+                if (j < 0) { valid = false; break; }
+                candidate[i] = vertices[j];
+            }
+            if (valid) { matched = candidate; break; }
+        }
+        if (matched == null) throw new InvalidOperationException("Imported terrain differs from the source mesh.");
+        var resolved = new Vector3?[parsed.Length];
+        int fixes = 0;
+        for (int i=0; i<parsed.Length; i++)
+        {
+            var s = parsed[i];
+            if (!s.fixedGps) continue;
+            var origin = matched[s.vertex];
+            resolved[i] = origin + (matched[s.horizontal]-origin)*s.u + (matched[s.vertical]-origin)*s.v;
+            fixes++;
+        }
+        int selected = Mathf.Clamp(index, 0, parsed.Length-1);
+        terrain = modelTransform;
+        samples = parsed;
+        recordingSource = source;
+        recordingPath = path;
+        completedStart = -1;
+        completedRate = null;
+        reportMessage = null;
+        Seek(selected);
+        anchors = resolved;
+        status = source + " · " + fixes + " GPS fixes in " + samples.Length + " samples.";
+
+    }
+
+    Vector2 scroll;
+
+    void WriteReport(TextWriter writer)
+    {
+        writer.WriteLine("source,sample,time_s,gps_status,altitude_agl_m,battery_pct,ground_speed_m_s,cumulative_distance_m,last_completed_run,playback_rate");
+        string name = recordingSource.Replace("\"", "\"\"");
+        string trimmed = name.TrimStart();
+        if (trimmed.Length > 0 && "=+-@".IndexOf(trimmed[0]) >= 0) name = "'" + name;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            var sample = samples[i];
+            string gps = !sample.fixedGps ? "missing" :
+                i == 0 || !samples[i-1].fixedGps ? "segment_start" : "fix";
+            bool covered = completedStart >= 0 && i >= completedStart;
+            string run = completedStart < 0 ? "no_completed_run" : covered ? "included" : "outside_run";
+            string rate = covered ? completedRate : "";
+            writer.WriteLine(FormattableString.Invariant(
+                $"\"{name}\",{i},{sample.time:R},{gps},{sample.altitude:R},{sample.battery:R},{sample.groundSpeed:F4},{sample.distance:F3},{run},{rate}"));
+        }
+    }
+
+    void ExportReport()
+    {
+        string path = EditorUtility.SaveFilePanel("Export validation report", "",
+            Path.GetFileNameWithoutExtension(recordingSource) + "-validation", "csv");
+        if (string.IsNullOrEmpty(path)) return;
+        if (string.Equals(path, recordingPath, StringComparison.OrdinalIgnoreCase))
+        {
+            reportMessage = "Choose a different filename to protect the source CSV.";
+            return;
+        }
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var writer = new StreamWriter(temp)) WriteReport(writer);
+            if (File.Exists(path)) File.Replace(temp, path, null);
+            else File.Move(temp, path);
+            reportMessage = "Saved " + Path.GetFileName(path);
+        }
+        catch (Exception e) { reportMessage = "Export failed: " + e.Message; }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    void DrawPlot(string label, string unit, Func<int, double?> Value, Color color)
+    {
+        double minimum = double.PositiveInfinity, maximum = double.NegativeInfinity;
+        for (int i = 0; i < samples.Length; i++)
+        {
+            double? value = Value(i);
+            if (!value.HasValue) continue;
+            minimum = Math.Min(minimum, value.Value);
+            maximum = Math.Max(maximum, value.Value);
+        }
+        string current = Value(index) is double reading ? reading.ToString("0.##") + unit : "Unavailable";
+        EditorGUILayout.LabelField(label, current, EditorStyles.boldLabel);
+        if (double.IsInfinity(minimum)) return;
+        Rect area = GUILayoutUtility.GetRect(1f, 66f, GUILayout.ExpandWidth(true));
+        if (Event.current.type != EventType.Repaint) return;
+        EditorGUI.DrawRect(area, new Color(0.07f, 0.10f, 0.13f));
+        double duration = samples[samples.Length - 1].time - samples[0].time;
+        float X(int i) => duration == 0 ? area.center.x :
+            area.x + 6 + (area.width - 12) * (float)((samples[i].time - samples[0].time) / duration);
+        float Y(double v) => maximum - minimum < 0.01 ? area.center.y :
+            area.yMax - 7 - (area.height - 14) * (float)((v - minimum) / (maximum - minimum));
+        EditorGUI.DrawRect(new Rect(X(index)-0.5f, area.y, 1, area.height), Color.white);
+        using (new Handles.DrawingScope(color))
+        {
+            Vector3? previous = null;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                double? readingAtTime = Value(i);
+                if (!readingAtTime.HasValue) { previous = null; continue; }
+                var point = new Vector3(X(i), Y(readingAtTime.Value), 0);
+                if (previous.HasValue) Handles.DrawAAPolyLine(2f, previous.Value, point);
+                float size = i == index ? 7f : 3f;
+                EditorGUI.DrawRect(new Rect(point.x-size/2, point.y-size/2, size, size), color);
+                previous = point;
+            }
+        }
+    }
+
+    void OnGUI()
+    {
+        using (var panel = new EditorGUILayout.ScrollViewScope(scroll))
+        {
+            scroll = panel.scrollPosition;
+            DrawControls();
+        }
+    }
+
+    void DrawControls()
+    {
+        if (GUILayout.Button("Load terrain anchors"))
+        {
+            try { Load(Demo, "Built-in demo"); } catch (Exception e) { status = e.Message; }
+            SceneView.RepaintAll();
+        }
+        if (GUILayout.Button("Load recording CSV"))
+        {
+            string path = EditorUtility.OpenFilePanel("Load Luxembourg recording (altitude in metres AGL)", "", "csv");
+            if (!string.IsNullOrEmpty(path))
+            {
+                try { Load(File.ReadAllText(path), Path.GetFileName(path), path); }
+                catch (Exception e) { status = "CSV load failed: " + e.Message; }
+                SceneView.RepaintAll();
+            }
+        }
+        EditorGUILayout.HelpBox(status, MessageType.Info);
+        if (anchors == null || !terrain || terrain.gameObject.scene != SceneManager.GetActiveScene()) return;
+        int first = Array.FindIndex(anchors, a => a.HasValue);
+        if (first >= 0 && GUILayout.Button("Frame track"))
+        {
+            var bounds = new Bounds(terrain.TransformPoint(anchors[first].Value), Vector3.zero);
+            for (int i = first; i < anchors.Length; i++)
+            {
+                if (!anchors[i].HasValue) continue;
+                var ground = terrain.TransformPoint(anchors[i].Value);
+                bounds.Encapsulate(ground);
+                bounds.Encapsulate(ground + Vector3.up * samples[i].altitude);
+            }
+            var view = SceneView.lastActiveSceneView ?? GetWindow<SceneView>();
+            view.Focus();
+            view.rotation = Quaternion.Euler(90f, 0f, 0f);
+            view.orthographic = true;
+            view.Frame(bounds, true);
+            view.Repaint();
+        }
+        int nextRate = EditorGUILayout.Popup("Playback speed", rateIndex, RateLabels);
+        ChangeRate(nextRate, EditorApplication.timeSinceStartup);
+        if (EditorApplication.isPlayingOrWillChangePlaymode)
+            EditorGUILayout.HelpBox("Stop Unity Play mode to use recording playback.", MessageType.Info);
+        using (new EditorGUI.DisabledScope(samples.Length < 2 || EditorApplication.isPlayingOrWillChangePlaymode))
+        {
+            if (GUILayout.Button(playing ? "Pause recording" : "Play recording (" + RateLabels[rateIndex] + ")"))
+            {
+                TogglePlayback(EditorApplication.timeSinceStartup);
+                SceneView.RepaintAll();
+            }
+        }
+        int selected = EditorGUILayout.IntSlider("Sample", index, 0, samples.Length - 1);
+        using (new EditorGUILayout.HorizontalScope())
+        {
+            using (new EditorGUI.DisabledScope(index == 0))
+                if (GUILayout.Button("Previous")) selected = index - 1;
+            if (GUILayout.Button("Reset"))
+            {
+                Seek(0);
+                selected = 0;
+                SceneView.RepaintAll();
+            }
+            using (new EditorGUI.DisabledScope(index == samples.Length - 1))
+                if (GUILayout.Button("Next")) selected = index + 1;
+        }
+        if (selected != index)
+        {
+            Seek(selected);
+            SceneView.RepaintAll();
+        }
+        EditorGUILayout.LabelField(samples[index].time + " s", samples[index].fixedGps ? "GPS fix" : "GPS gap");
+        EditorGUILayout.LabelField("Distance from GPS", samples[index].distance.ToString("F2") + " m");
+        DrawPlot("Ground speed", " m/s", i => samples[i].groundSpeed, new Color(1f, 0.76f, 0.32f));
+        DrawPlot("Altitude above ground", " m", i => samples[i].altitude, new Color(0.24f, 0.84f, 1f));
+        DrawPlot("Battery", "%", i => samples[i].battery, new Color(0.53f, 0.91f, 0.54f));
+        if (completedStart >= 0)
+            EditorGUILayout.LabelField($"Last completed replay   {completedRate}   ·   samples {completedStart}–{samples.Length-1}");
+        if (GUILayout.Button("Export validation CSV")) ExportReport();
+        if (!string.IsNullOrEmpty(reportMessage)) EditorGUILayout.HelpBox(reportMessage, MessageType.Info);
+        EditorGUILayout.LabelField($"Time range   {samples[0].time}–{samples[samples.Length-1].time} s");
+    }
+
+    void Draw(SceneView view)
+    {
+        if (anchors == null || !terrain || terrain.gameObject.scene != SceneManager.GetActiveScene()) return;
+        using (new Handles.DrawingScope(Color.cyan))
+        {
+            Vector3? previous = null;
+            for (int i = 0; i < anchors.Length; i++)
+            {
+                if (!anchors[i].HasValue) { previous = null; continue; }
+                var ground = terrain.TransformPoint(anchors[i].Value);
+                var point = ground + Vector3.up * samples[i].altitude;
+                if (previous.HasValue) Handles.DrawAAPolyLine(3f, previous.Value, point);
+                if (i == index)
+                {
+                    Handles.DrawLine(ground, point);
+                    Handles.SphereHandleCap(0, point, Quaternion.identity,
+                        HandleUtility.GetHandleSize(point) * 0.10f, EventType.Repaint);
+                    Handles.Label(point, "   " + samples[i].time + " s   " + samples[i].altitude + " m AGL");
+                }
+                previous = point;
+            }
+        }
+    }
+}

@@ -1,0 +1,120 @@
+# SPUAS2 · UAS simulation platform
+
+**Unity 6.7 LTS · Terrain and recorded telemetry prototype**
+
+Replay a time-stamped track over a Luxembourg elevation mesh, inspect altitude and battery history, and export a sample-by-sample validation report. The included five-minute recording takes about ten seconds at 30×. It contains a deliberate GPS gap so reviewers can check whether the displayed distance is trustworthy.
+
+[Run the demo](#run-the-demo) · [Architecture](#architecture) · [Technology stack](#technology-stack) · [Verify the result](#verify-the-result)
+
+## RCI problem statement
+
+**Article 1, Problem 5 — Unmanned Aerial Systems Simulation Platform** (summary)
+
+RCI seeks a real-time 3D environment that combines geographic terrain, multi-aircraft scenario design and execution, extensible physics models, and telemetry analysis. Compatibility with existing Unity projects is desirable.
+
+| Area | Current implementation | Still to demonstrate |
+|---|---|---|
+| Terrain | Luxembourg mesh, XYZ and GeoTIFF conversion examples | General geographic coverage |
+| Analysis | Single recorded track, adjustable playback, graphs and CSV export | Multi-aircraft scenario execution and analysis |
+| Simulation | Separate static warehouse camera experiments | Versioned physics plug-in interface and full simulation performance |
+
+The Unity demo replays recorded positions. Its timing and terrain benchmarks do not establish real-time fleet performance.
+
+## Run the demo
+
+### Downloads
+
+1. Install [Git](https://git-scm.com/downloads) and [Unity Hub](https://unity.com/download).
+2. Sign in to Hub and install **Unity 6.7 LTS (6000.7.0f1)** for your operating system and processor. Use the [Editor archive](https://unity.com/releases/editor/archive) if Hub does not list the pinned build. The [project version](SPUAS-Terrain-Check/ProjectSettings/ProjectVersion.txt) is authoritative.
+3. Allow internet access on first open for Unity package resolution. The Editor demo needs no additional build targets, Python, Docker, map API key or Omniverse installation.
+
+### Clone and open
+
+```sh
+git clone https://github.com/veerendra-saraswathi/spuas2.git
+cd spuas2
+```
+
+1. In Unity Hub, choose **Projects → Add → Add project from disk** and select **SPUAS-Terrain-Check** inside the clone. It contains Assets, Packages and ProjectSettings.
+2. Open the project with the pinned Editor. Wait for script compilation. In the Project panel, double-click **Assets → LuxembourgTerrain-ImportCheck**.
+3. Select **Scene** and keep the main Unity Play button **off**. Choose **Tools → SPUAS → Luxembourg track preview**.
+4. Click **Load recording CSV** and select [examples/luxembourg-30m-test.csv](examples/luxembourg-30m-test.csv) from the clone. Click **Frame track**, then **Reset**.
+5. Set **Playback speed** to **30×** and click **Play recording (30×)** in the preview. When it finishes, scroll down to **Export validation CSV** and save to a separate file.
+
+## Verify the result
+
+| Check | Expected value |
+|---|---|
+| Input | 6 samples over 0–300 s, 5 GPS fixes |
+| Sample 3 at 180 s | Missing position, marker hidden, cumulative distance stays at 1,195.681 m |
+| Sample 4 at 240 s | New segment at 30 m above ground, speed blank |
+| Sample 5 at 300 s | 20 m above ground, battery 95%, cumulative distance 1,793.522 m |
+| Full export | Six data rows marked `included` with playback rate `30×` |
+
+Distance sums only consecutive valid fixes. The route across the missing interval is unknown. Use **Previous** and **Next** to inspect samples 2–4. The built-in **Load terrain anchors** example has a flat altitude profile. Use the supplied CSV for the 30 m peak.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A["Luxembourg OBJ + Unity scene"] --> D["Scene view"]
+    B["Recording CSV"] --> C["Validate timestamps and GPS pairs"]
+    C --> E["Split track at missing fixes"]
+    E --> F["Align positions to the terrain mesh"]
+    F --> D
+    E --> G["Distance and speed"]
+    G --> H["Preview timeline and graphs"]
+    G --> I["Validation CSV"]
+    J["Editor playback clock"] --> H
+    J --> D
+```
+
+The [track preview](SPUAS-Terrain-Check/Assets/Editor/SpuasTrackPreview.cs) runs in the Editor. The mesh and example data are bundled. The Python conversion tools and warehouse experiments run separately.
+
+## Technology stack
+
+| Directory | Technology | Purpose |
+|---|---|---|
+| [SPUAS-Terrain-Check](SPUAS-Terrain-Check/) | Unity Editor, C#, OBJ, CSV | Terrain scene, playback controls, charts and export |
+| [spuas-terrain](spuas-terrain/) and [spuas-geotiff](spuas-geotiff/) | Python, Pillow, pyproj, OpenUSD | Convert elevation grids and test mesh geometry |
+| [spuas-unity-terrain](spuas-unity-terrain/) and [spuas-lod](spuas-lod/) | Python, OBJ, HTML | Terrain export and level-of-detail examples |
+| [spuas-inspection](spuas-inspection/) and [spuas-lighting](spuas-lighting/) | Isaac Sim 5.1.0, OpenUSD, ROS 2 Humble | Optional static warehouse capture and replay experiments |
+| [spuas-replay](spuas-replay/) | Python, NumPy, Pillow, HTML | Generate offline inspection pages from separately produced captures |
+
+### Optional checks
+
+With [Python 3](https://www.python.org/downloads/) installed, run the XYZ tests from the repository root. These use the standard library.
+
+```sh
+python3 -m unittest discover -s spuas-terrain -p test_terrain.py -v
+```
+
+For the optional GeoTIFF test on macOS or Linux, install the [OpenUSD tools](https://openusd.org/release/toolset.html) if `usdcat` is missing from your PATH. Use an isolated Python environment.
+
+```sh
+command -v usdcat
+python3 -m venv .venv
+.venv/bin/python -m pip install Pillow pyproj
+.venv/bin/python spuas-geotiff/test_local.py
+```
+
+See [elevation provenance](spuas-geotiff/SOURCE.txt) for the terra example raster and checksum. See the [inspection guide](spuas-inspection/README.md) for the separate Linux RTX workflow. Generated capture runs and local caches are excluded.
+
+## Using another recording
+
+Use unquoted comma-separated numeric fields with a header. Times must be nonnegative and strictly increasing. Altitude is in metres above ground. Leave both coordinates empty when a fix is missing. Optional battery values range from 0 to 100.
+
+```csv
+time_s,altitude_m,battery_pct,latitude_deg,longitude_deg
+0,20,100,49.82083333,6.1125
+60,20,99,49.82083333,6.12083333
+```
+
+The preview is tied to the 9 × 9 Luxembourg grid. Coordinates outside that mesh are rejected. Exported validation reports have a different schema from input recordings.
+
+## Troubleshooting
+
+- **No cameras rendering** — Exit Unity Play mode and select the Scene tab. Use the preview window for playback.
+- **Missing SPUAS menu** — Check the Editor version and the first red error in Console after package import finishes.
+- **Play recording disabled** — Click Reset to return from the last sample to the start.
+- **Track outside the view** — Reopen the import-check scene, reload the CSV and click Frame track.

@@ -1,0 +1,5 @@
+elev.tif is the Luxembourg example elevation raster distributed by the terra project.
+Source: https://raw.githubusercontent.com/rspatial/terra/master/inst/ex/elev.tif
+Project: https://github.com/rspatial/terra
+SHA256: c6a4967fe5b720499e75a3453e9814f00a416167b8e0926a4c55f5100ae4ddb2
+The importer reads elevations as metres and preserves the source heights without a vertical datum transformation.
