@@ -4,7 +4,7 @@
 
 Replay a time-stamped track over a Luxembourg elevation mesh, inspect altitude and battery history, and export a sample-by-sample validation report. The included five-minute recording takes about ten seconds at 30×. It contains a deliberate GPS gap so reviewers can check whether the displayed distance is trustworthy.
 
-[Raster explorer](#raster-explorer) · [Explore the atlas](#terrain-atlas) · [Run the demo](#run-the-demo) · [Architecture](#architecture) · [Technology stack](#technology-stack) · [Verify the result](#verify-the-result)
+[Imagery overlays](#imagery-overlays) · [Raster explorer](#raster-explorer) · [Explore the atlas](#terrain-atlas) · [Run the demo](#run-the-demo) · [Architecture](#architecture) · [Technology stack](#technology-stack) · [Verify the result](#verify-the-result)
 
 ## RCI problem statement
 
@@ -14,7 +14,7 @@ RCI seeks a real-time 3D environment that combines geographic terrain, multi-air
 
 | Area | Current implementation | Still to demonstrate |
 |---|---|---|
-| Terrain | Luxembourg mesh, 2D/3D ASCII grid preview, XYZ and GeoTIFF conversion examples | General geographic coverage |
+| Terrain | Luxembourg mesh, 2D/3D ASCII grid preview with local PNG overlays, XYZ and GeoTIFF conversion examples | General geographic coverage |
 | Analysis | Single recorded track, adjustable playback, graphs and CSV export | Multi-aircraft scenario execution and analysis |
 | Simulation | Separate static warehouse camera experiments | Versioned physics plug-in interface and full simulation performance |
 
@@ -52,6 +52,24 @@ The bundled [ASCII grid](SPUAS-Terrain-Check/Assets/Editor/Luxembourg.asc.txt) p
 | North | 514 m |
 | Central | 329 m |
 | South | 260 m |
+
+### Imagery overlays
+
+Use **Tools → SPUAS → Raster explorer → Luxembourg**. Choose **Demo bands** to try the controls offline with six elevation bands, or save one of these NASA GIBS images locally and click **Import PNG**.
+
+| Image | Use |
+|---|---|
+| [Terra MODIS true colour, 19 July 2022](https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=MODIS_Terra_CorrectedReflectance_TrueColor&TIME=2022-07-19&STYLES=&SRS=EPSG:4326&BBOX=5.741666666666666,49.44166666666666,6.533333333333333,50.19166666666666&WIDTH=760&HEIGHT=720&FORMAT=image/png) | Compare land cover and terrain |
+| [Blue Marble, August 2004](https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=BlueMarble_ShadedRelief_Bathymetry&STYLES=&SRS=EPSG:4326&BBOX=5.741666666666666,49.44166666666666,6.533333333333333,50.19166666666666&WIDTH=760&HEIGHT=720&FORMAT=image/png) | Explore a historical composite with shaded relief |
+
+Credit: NASA EOSDIS GIBS, NASA Worldview and NASA Earth Observatory. See [source requests and reference checksums](examples/luxembourg-imagery.txt). Images are downloaded separately. Keep a local copy for offline demonstrations.
+
+1. Choose **Blend** and move **Overlay opacity** from 0% to 100%.
+2. Choose **Split view** and move **Terrain on left**. Compare the same area in **2D map** and **3D terrain**. Check visually for shifts or flipped features.
+3. Click **Verify PNG**. The 760 × 720 sample should report 547,200 matching pixels. This checks an in-memory encode/decode of the masked layer. It does not verify map alignment or the saved file.
+4. **Save PNG** exports the masked image layer alone. To test disk import, use **Clear layer**, reimport the saved PNG and compare the same view.
+
+For custom images, prepare a north-up WGS84 PNG covering exactly the current grid bounds. Width and height must use the same positive integer multiple of the grid dimensions, up to 4,096 pixels per side and 32 MiB. Use opaque pixels over valid elevations. The viewer masks missing elevations and assumes the supplied bounds are correct. It does not reproject imagery.
 
 ### Import a second grid
 

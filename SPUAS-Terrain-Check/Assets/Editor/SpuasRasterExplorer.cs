@@ -70,6 +70,190 @@ public sealed class SpuasRasterExplorer : EditorWindow
             south+(height-i/width-0.5)*step,west+(i%width+0.5)*step);
     }
 
+    Texture2D overlay;
+    string layerName;
+    bool showLayer;
+    bool ActiveLayer => overlay && showLayer;
+
+    static int CellAt(int px,int py,int scale,int cols,int rows)
+        => (rows-1-py/scale)*cols + px/scale;
+    static float U(int i,int cols) => (i%cols+0.5f)/cols;
+    static float V(int i,int cols,int rows) => 1f-(i/cols+0.5f)/rows;
+    static int ScaleFor(int width,int height,int cols,int rows)
+    {
+        int k=width/cols;
+        if(k<1 || width>4096 || height>4096 || width!=k*cols || height!=k*rows)
+            throw new FormatException($"Use {cols} × {rows} pixels or the same integer multiple on both axes (max 4096 per side).");
+        return k;
+    }
+    void ClearLayer()
+    {
+        verified=null;
+        if(upperMaterial) upperMaterial.mainTexture=null;
+        if(overlay) DestroyImmediate(overlay);
+        overlay=null; showLayer=false; layerName=null; lastRelief=-1;
+    }
+    void SetLayer(Texture2D next,string name)
+    {
+        ClearLayer();
+        overlay=next; layerName=name; showLayer=true; notice=null;
+        lastRelief=-1;
+        Debug.Log($"SPUAS overlay | {name} | {next.width} × {next.height} | {fileName}");
+        Repaint();
+    }
+    void Demo()
+    {
+        int k=Math.Min(8,2048/Math.Max(grid.width,grid.height));
+        int w=k*grid.width,h=k*grid.height;
+        var pixels=new Color32[w*h];
+        var colors=new Color32[]{new Color32(24,98,106,255),new Color32(68,153,126,255),
+            new Color32(173,202,125,255),new Color32(244,216,138,255),
+            new Color32(216,144,90,255),new Color32(163,80,66,255)};
+        for(int y=0;y<h;y++)
+        for(int x=0;x<w;x++)
+        {
+            double value=grid.values[CellAt(x,y,k,grid.width,grid.height)];
+            double t=grid.max>grid.min?(value-grid.min)/(grid.max-grid.min):0;
+            pixels[y*w+x]=double.IsNaN(value)?new Color32(22,32,46,255):colors[Mathf.Clamp((int)(6*t),0,5)];
+        }
+        var tex=new Texture2D(w,h,TextureFormat.RGBA32,false)
+            {hideFlags=HideFlags.HideAndDontSave,filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+        tex.SetPixels32(pixels); tex.Apply(false);
+        SetLayer(tex,"Demo • Six elevation bands");
+    }
+    void ImportLayer()
+    {
+        string path=EditorUtility.OpenFilePanel("North-up PNG matching the current WGS84 grid","","png");
+        if(string.IsNullOrEmpty(path)) return;
+        Texture2D next=null;
+        try
+        {
+            if(new FileInfo(path).Length>33554432) throw new FormatException("PNG exceeds 32 MiB.");
+            byte[] b=File.ReadAllBytes(path);
+            if(b.Length<33 || BitConverter.ToString(b,0,8)!="89-50-4E-47-0D-0A-1A-0A" ||
+               BitConverter.ToString(b,12,4)!="49-48-44-52") throw new FormatException("Invalid PNG header.");
+            int Read32(int i) => (b[i]<<24)|(b[i+1]<<16)|(b[i+2]<<8)|b[i+3];
+            int w=Read32(16),h=Read32(20);
+            int k=ScaleFor(w,h,grid.width,grid.height);
+            next=new Texture2D(2,2,TextureFormat.RGBA32,false){hideFlags=HideFlags.HideAndDontSave};
+            if(!ImageConversion.LoadImage(next,b,false)||next.width!=w||next.height!=h)
+                throw new FormatException("Cannot decode the PNG at its original size.");
+            var pixels=next.GetPixels32();
+            for(int y=0;y<h;y++)
+            for(int x=0;x<w;x++)
+            {
+                int p=y*w+x;
+                if(double.IsNaN(grid.values[CellAt(x,y,k,grid.width,grid.height)]))
+                    pixels[p]=new Color32(22,32,46,255);
+                else if(pixels[p].a!=255) throw new FormatException("Use opaque pixels over valid terrain.");
+            }
+            DestroyImmediate(next);
+            next=new Texture2D(w,h,TextureFormat.RGBA32,false){hideFlags=HideFlags.HideAndDontSave};
+            next.SetPixels32(pixels); next.Apply(false);
+            next.wrapMode=TextureWrapMode.Clamp; next.filterMode=FilterMode.Point;
+            SetLayer(next,Path.GetFileName(path));
+            next=null;
+        }
+        catch(Exception ex){notice=ex.Message;}
+        finally {if(next) DestroyImmediate(next);}
+    }
+    int comparison, opacity=65, divider=50;
+    string verified;
+    PreviewRenderUtility upperPreview;
+    Mesh upperSurface;
+    Material upperMaterial;
+
+    void VerifyPng()
+    {
+        Texture2D decoded=null;
+        try
+        {
+            decoded=new Texture2D(2,2,TextureFormat.RGBA32,false){hideFlags=HideFlags.HideAndDontSave};
+            byte[] bytes=ImageConversion.EncodeToPNG(overlay);
+            if(bytes==null || !ImageConversion.LoadImage(decoded,bytes,false) ||
+                decoded.width!=overlay.width || decoded.height!=overlay.height)
+                throw new InvalidDataException("PNG dimensions changed or decoding failed.");
+            var before=overlay.GetPixels32();
+            var after=decoded.GetPixels32();
+            for(int i=0;i<before.Length;i++)
+            {
+                Color32 a=before[i], b=after[i];
+                if(a.r!=b.r||a.g!=b.g||a.b!=b.b||a.a!=b.a)
+                    throw new InvalidDataException("Changed pixel at index "+i);
+            }
+            verified=$"PASS • {before.Length:N0} pixels matched";
+            Debug.Log("SPUAS PNG memory check | "+verified);
+        }
+        catch(Exception ex)
+        {
+            verified="FAIL • "+ex.Message;
+            Debug.LogWarning("SPUAS PNG memory check | "+verified);
+        }
+        finally { if(decoded) DestroyImmediate(decoded); }
+    }
+
+    void Compare(Rect r,Texture lower,Texture upper)
+    {
+        GUI.DrawTexture(r,lower,ScaleMode.StretchToFill,false);
+        if(!ActiveLayer || !upper) return;
+        if(comparison==0)
+        {
+            Color old=GUI.color;
+            try
+            {
+                GUI.color=new Color(old.r,old.g,old.b,old.a*opacity/100f);
+                GUI.DrawTexture(r,upper,ScaleMode.StretchToFill,true);
+            }
+            finally { GUI.color=old; }
+            return;
+        }
+        float t=divider/100f;
+        if(t<1)
+            GUI.DrawTextureWithTexCoords(new Rect(r.x+r.width*t,r.y,r.width*(1-t),r.height),
+                upper,new Rect(t,0,1-t,1),false);
+        if(t>0 && t<1 && Event.current.type==EventType.Repaint)
+        {
+            EditorGUI.DrawRect(new Rect(r.x+r.width*t-1.5f,r.y,3,r.height),Color.black);
+            EditorGUI.DrawRect(new Rect(r.x+r.width*t-0.5f,r.y,1,r.height),Color.white);
+        }
+    }
+    void LayerControls()
+    {
+        using(new EditorGUILayout.HorizontalScope())
+        {
+            if(GUILayout.Button("Demo bands")) Demo();
+            if(GUILayout.Button("Import PNG")) ImportLayer();
+            using(new EditorGUI.DisabledScope(!overlay))
+            {
+                if(GUILayout.Button("Clear layer")) ClearLayer();
+            }
+        }
+        if(!overlay)
+        {
+            EditorGUILayout.LabelField("PNG • North up, same extent and WGS84 grid",EditorStyles.miniLabel);
+            return;
+        }
+        using(new EditorGUILayout.HorizontalScope())
+        {
+            bool next=EditorGUILayout.ToggleLeft(layerName,showLayer);
+            if(next!=showLayer){showLayer=next;lastRelief=-1;Repaint();}
+            if(GUILayout.Button("Verify PNG",GUILayout.Width(86))) VerifyPng();
+            if(GUILayout.Button("Save PNG",GUILayout.Width(78)))
+            {
+                var path=EditorUtility.SaveFilePanel("Save masked layer","","terrain-overlay","png");
+                if(!string.IsNullOrEmpty(path))
+                {
+                    try {File.WriteAllBytes(path,ImageConversion.EncodeToPNG(overlay));}
+                    catch(Exception ex){notice=ex.Message;}
+                }
+            }
+        }
+        if(!string.IsNullOrEmpty(verified)) EditorGUILayout.LabelField(verified,EditorStyles.miniBoldLabel);
+        if(!showLayer) return;
+        comparison=GUILayout.Toolbar(comparison,new[]{"Blend","Split view"});
+        if(comparison==0) opacity=EditorGUILayout.IntSlider("Overlay opacity (%)",opacity,0,100);
+        else divider=EditorGUILayout.IntSlider("Terrain on left (%)",divider,0,100);
+    }
     Grid grid;
     Texture2D map;
     string fileName, notice, query="Central";
@@ -87,6 +271,10 @@ public sealed class SpuasRasterExplorer : EditorWindow
     void DefaultGrid() => Load(Path.Combine(Application.dataPath,"Editor","Luxembourg.asc.txt"),true);
     void OnDisable()
     {
+        ClearLayer();
+        upperPreview?.Cleanup(); upperPreview=null;
+        if(upperSurface) DestroyImmediate(upperSurface);
+        if(upperMaterial) DestroyImmediate(upperMaterial);
         preview?.Cleanup(); preview=null;
         if(surface) DestroyImmediate(surface);
         if(material) DestroyImmediate(material);
@@ -116,6 +304,7 @@ public sealed class SpuasRasterExplorer : EditorWindow
                 {filterMode=FilterMode.Point,hideFlags=HideFlags.HideAndDontSave};
             tex.SetPixels32(pixels); tex.Apply(false,true);
             if(map) DestroyImmediate(map);
+            ClearLayer();
             map=tex; grid=next; sample=demo; fileName=Path.GetFileName(path);
             query=demo?"Central":grid.Centre(Array.FindIndex(grid.values,v=>!double.IsNaN(v)));
             if(demo) Search(); else Select(Array.FindIndex(grid.values,v=>!double.IsNaN(v)));
@@ -213,6 +402,15 @@ public sealed class SpuasRasterExplorer : EditorWindow
                 Mathf.Clamp01(Vector3.Dot(normals[i],light)));
         surface.uv=uv;
         surface.RecalculateBounds();
+        if(upperSurface) DestroyImmediate(upperSurface);
+        if(ActiveLayer)
+        {
+            upperSurface=Instantiate(surface);
+            upperSurface.hideFlags=HideFlags.HideAndDontSave;
+            for(int i=0;i<cells.Length;i++)
+                uv[i]=new Vector2(U(cells[i],w),V(cells[i],w,grid.height));
+            upperSurface.uv=uv;
+        }
         lastRelief=relief; built=grid;
         if(changed) Debug.Log($"SPUAS raster 3D | {fileName} | {cells.Length} vertices | {faces.Length/3} triangles");
     }
@@ -264,7 +462,7 @@ public sealed class SpuasRasterExplorer : EditorWindow
     {
         relief=EditorGUILayout.Slider("Vertical scale (×)",relief,1,40);
         if(GUILayout.Button("Reset view")) { yaw=-28; pitch=42; relief=16; }
-        Rect r=GUILayoutUtility.GetRect(1,Mathf.Clamp(position.height-322,220,720),GUILayout.ExpandWidth(true));
+        Rect r=GUILayoutUtility.GetRect(1,Mathf.Clamp(position.height-430,220,720),GUILayout.ExpandWidth(true));
         EditorGUIUtility.AddCursorRect(r,MouseCursor.Orbit);
         int id=GUIUtility.GetControlID(FocusType.Passive,r);
         Event e=Event.current;
@@ -315,13 +513,28 @@ public sealed class SpuasRasterExplorer : EditorWindow
             material=new Material(shader){hideFlags=HideFlags.HideAndDontSave,mainTexture=palette};
         }
         BuildSurface();
+        material.mainTexture=palette;
         if(faces.Length==0) { GUI.Label(r,"No complete triangles. Use the 2D map."); return; }
         preview ??= new PreviewRenderUtility();
-        preview.BeginPreview(r,GUIStyle.none);
+        Texture lower=RenderLayer(r,preview,surface,material);
+        Texture upper=null;
+        if(ActiveLayer && upperSurface)
+        {
+            upperPreview ??= new PreviewRenderUtility();
+            if(!upperMaterial) upperMaterial=new Material(material){hideFlags=HideFlags.HideAndDontSave};
+            upperMaterial.mainTexture=overlay;
+            upper=RenderLayer(r,upperPreview,upperSurface,upperMaterial);
+        }
+        Compare(r,lower,upper);
+        Mark(r);
+    }
+    Texture RenderLayer(Rect r, PreviewRenderUtility renderer, Mesh mesh, Material paint)
+    {
+        renderer.BeginPreview(r,GUIStyle.none);
         Texture image;
         try
         {
-            Camera cam=preview.camera;
+            Camera cam=renderer.camera;
             cam.clearFlags=CameraClearFlags.SolidColor;
             cam.backgroundColor=new Color(0.055f,0.09f,0.13f);
             cam.orthographic=true;
@@ -330,13 +543,12 @@ public sealed class SpuasRasterExplorer : EditorWindow
             cam.nearClipPlane=1; cam.farClipPlane=5000;
             cam.transform.rotation=Quaternion.Euler(pitch,yaw,0);
             cam.transform.position=surface.bounds.center-cam.transform.forward*2000;
-            preview.DrawMesh(surface,Matrix4x4.identity,material,0);
+            renderer.DrawMesh(mesh,Matrix4x4.identity,paint,0);
             cam.Render();
-            Project(cam);
+            if(mesh==surface) Project(cam);
         }
-        finally { image=preview.EndPreview(); }
-        GUI.DrawTexture(r,image,ScaleMode.StretchToFill,false);
-        Mark(r);
+        finally { image=renderer.EndPreview(); }
+        return image;
     }
     void OnGUI()
     {
@@ -361,6 +573,7 @@ public sealed class SpuasRasterExplorer : EditorWindow
             query=EditorGUILayout.TextField(query);
             if(GUILayout.Button("Find",GUILayout.Width(58))) Search();
         }
+        LayerControls();
         threeD=GUILayout.Toolbar(threeD?1:0,new[]{"2D map","3D terrain"})==1;
         if(threeD && grid.values.Length>65536)
             EditorGUILayout.HelpBox("3D preview supports up to 65,536 cells. Showing the 2D map.",MessageType.Info);
@@ -373,11 +586,11 @@ public sealed class SpuasRasterExplorer : EditorWindow
         else
         {
             float ratio=(float)grid.width/grid.height;
-            float size=Mathf.Clamp(position.height-245,210,850);
+            float size=Mathf.Clamp(position.height-355,210,850);
             Rect band=GUILayoutUtility.GetRect(1,size,GUILayout.ExpandWidth(true));
             float width=Mathf.Min(band.width,size*ratio);
             Rect r=new Rect(band.center.x-width/2,band.center.y-width/ratio/2,width,width/ratio);
-            GUI.DrawTexture(r,map,ScaleMode.StretchToFill,false);
+            Compare(r,map,overlay);
             Event e=Event.current;
             if(e.type==EventType.MouseDown && e.button==0 && r.Contains(e.mousePosition))
             {

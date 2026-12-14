@@ -1,0 +1,22 @@
+SPUAS2 | Luxembourg imagery
+NASA EOSDIS Global Imagery Browse Services (GIBS)
+Credit: NASA Worldview / NASA Earth Observatory, MODIS.
+
+In Unity choose Tools > SPUAS > Raster explorer. Select Luxembourg, then Import PNG.
+Start with Terra. Use Split view or Blend. Click Verify PNG after each import.
+Importing the second layer replaces the first. No network connection is needed after download.
+
+Both PNGs are north-up WGS84 (EPSG:4326) map exports at 760 x 720 pixels.
+Each 95 x 90 grid cell spans 8 x 8 image pixels. The viewer masks cells without
+elevation. Use the supplied Luxembourg grid only. PNGs do not encode the grid bounds.
+These are historical regional visualizations. Export dimensions do not imply native sensor resolution.
+Blue Marble includes shaded relief and is a composite from August 2004.
+Terra is a true-color corrected reflectance layer requested for 19 July 2022.
+
+Luxembourg-Terra-2022-07-19.png
+SHA256 1af59cfc658bb97b9cefce97bf25f51e16dd3ed51236143d4cb0cecdb6fe8ca0
+https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=MODIS_Terra_CorrectedReflectance_TrueColor&TIME=2022-07-19&STYLES=&SRS=EPSG:4326&BBOX=5.741666666666666,49.44166666666666,6.533333333333333,50.19166666666666&WIDTH=760&HEIGHT=720&FORMAT=image/png
+
+Luxembourg-Blue-Marble.png
+SHA256 de1036aa24cda69a3a32fe37e78377ff8a80e21067bcdcb403f4e499ea859af6
+https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=BlueMarble_ShadedRelief_Bathymetry&STYLES=&SRS=EPSG:4326&BBOX=5.741666666666666,49.44166666666666,6.533333333333333,50.19166666666666&WIDTH=760&HEIGHT=720&FORMAT=image/png
