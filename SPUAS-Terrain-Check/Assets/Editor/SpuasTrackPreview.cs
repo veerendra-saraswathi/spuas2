@@ -152,6 +152,21 @@ public sealed class SpuasTrackPreview : EditorWindow
         SceneView.RepaintAll();
     }
 
+    int Nearest(double fraction)
+    {
+        int lo = 0, hi = samples.Length - 1;
+        if (fraction <= 0) return 0;
+        if (fraction >= 1) return hi;
+        double time = samples[0].time + fraction * (samples[hi].time - samples[0].time);
+        while (lo + 1 < hi)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (samples[mid].time <= time) lo = mid;
+            else hi = mid;
+        }
+        return time - samples[lo].time <= samples[hi].time - time ? lo : hi;
+    }
+
     void Seek(int target)
     {
         playing = false;
@@ -273,7 +288,18 @@ public sealed class SpuasTrackPreview : EditorWindow
             resolved[i] = origin + (matched[s.horizontal]-origin)*s.u + (matched[s.vertical]-origin)*s.v;
             fixes++;
         }
-        int selected = Mathf.Clamp(index, 0, parsed.Length-1);
+        int selected = 0;
+        float low = parsed[0].altitude, high = low;
+        foreach (var point in parsed)
+        {
+            low = Math.Min(low, point.altitude);
+            high = Math.Max(high, point.altitude);
+        }
+        var end = parsed[parsed.Length-1];
+        durationText = (end.time - parsed[0].time).ToString("0.###") + " s";
+        distanceText = end.distance.ToString("0.000") + " m";
+        altitudeText = $"{low:0.##} – {high:0.##} m";
+        gpsText = $"{fixes} fixes / {parsed.Length - fixes} missing";
         terrain = modelTransform;
         samples = parsed;
         recordingSource = source;
@@ -288,6 +314,51 @@ public sealed class SpuasTrackPreview : EditorWindow
     }
 
     Vector2 scroll;
+    [SerializeField] int chartHeight = 90;
+    string durationText, distanceText, altitudeText, gpsText;
+
+    void Scrub(Rect area)
+    {
+        int id = GUIUtility.GetControlID(FocusType.Passive, area);
+        Event e = Event.current;
+        EditorGUIUtility.AddCursorRect(area, MouseCursor.SlideArrow);
+        EventType kind = e.GetTypeForControl(id);
+        if (kind == EventType.MouseDown && e.button == 0 && area.Contains(e.mousePosition))
+            GUIUtility.hotControl = id;
+        if (GUIUtility.hotControl != id) return;
+        if (kind == EventType.MouseUp || kind == EventType.Ignore)
+        {
+            GUIUtility.hotControl = 0;
+            if (kind == EventType.MouseUp) e.Use();
+            return;
+        }
+        if (kind != EventType.MouseDown && kind != EventType.MouseDrag) return;
+        Seek(Nearest((e.mousePosition.x - area.x - 6) / Math.Max(1.0, area.width - 12)));
+        e.Use();
+        Repaint();
+        SceneView.RepaintAll();
+    }
+
+    void Timeline()
+    {
+        EditorGUILayout.LabelField("Timeline", $"{samples[index].time:0.###} s", EditorStyles.boldLabel);
+        Rect r = GUILayoutUtility.GetRect(1f, 26f, GUILayout.ExpandWidth(true));
+        Scrub(r);
+        if (Event.current.type != EventType.Repaint) return;
+        EditorGUI.DrawRect(r, new Color(0.07f, 0.10f, 0.13f));
+        double start = samples[0].time, span = samples[samples.Length-1].time - start;
+        float X(int i) => span == 0 ? r.center.x :
+            r.x + 6 + (r.width - 12) * (float)((samples[i].time - start) / span);
+        EditorGUI.DrawRect(new Rect(r.x+6,r.center.y-1,r.width-12,2),Color.gray);
+        for (int i=0; i<samples.Length; i++)
+        {
+            bool fix = samples[i].fixedGps;
+            float h = fix ? 8 : 16;
+            EditorGUI.DrawRect(new Rect(X(i)-2,r.center.y-h/2,4,h),
+                fix ? Color.cyan : new Color(1f,0.62f,0.15f));
+        }
+        EditorGUI.DrawRect(new Rect(X(index)-1,r.y,2,r.height),Color.white);
+    }
 
     void WriteReport(TextWriter writer)
     {
@@ -343,7 +414,8 @@ public sealed class SpuasTrackPreview : EditorWindow
         string current = Value(index) is double reading ? reading.ToString("0.##") + unit : "Unavailable";
         EditorGUILayout.LabelField(label, current, EditorStyles.boldLabel);
         if (double.IsInfinity(minimum)) return;
-        Rect area = GUILayoutUtility.GetRect(1f, 66f, GUILayout.ExpandWidth(true));
+        Rect area = GUILayoutUtility.GetRect(1f, chartHeight, GUILayout.ExpandWidth(true));
+        Scrub(area);
         if (Event.current.type != EventType.Repaint) return;
         EditorGUI.DrawRect(area, new Color(0.07f, 0.10f, 0.13f));
         double duration = samples[samples.Length - 1].time - samples[0].time;
@@ -414,6 +486,14 @@ public sealed class SpuasTrackPreview : EditorWindow
             view.Frame(bounds, true);
             view.Repaint();
         }
+        using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+        {
+            EditorGUILayout.LabelField("Recording summary", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField("Duration", durationText);
+            EditorGUILayout.LabelField("GPS samples", gpsText);
+            EditorGUILayout.LabelField("Recorded distance", distanceText);
+            EditorGUILayout.LabelField("Altitude range", altitudeText);
+        }
         int nextRate = EditorGUILayout.Popup("Playback speed", rateIndex, RateLabels);
         ChangeRate(nextRate, EditorApplication.timeSinceStartup);
         if (EditorApplication.isPlayingOrWillChangePlaymode)
@@ -426,6 +506,8 @@ public sealed class SpuasTrackPreview : EditorWindow
                 SceneView.RepaintAll();
             }
         }
+        Timeline();
+        EditorGUILayout.LabelField("Drag to seek and pause. Amber marks missing GPS.", EditorStyles.wordWrappedMiniLabel);
         int selected = EditorGUILayout.IntSlider("Sample", index, 0, samples.Length - 1);
         using (new EditorGUILayout.HorizontalScope())
         {
@@ -447,6 +529,7 @@ public sealed class SpuasTrackPreview : EditorWindow
         }
         EditorGUILayout.LabelField(samples[index].time + " s", samples[index].fixedGps ? "GPS fix" : "GPS gap");
         EditorGUILayout.LabelField("Distance from GPS", samples[index].distance.ToString("F2") + " m");
+        chartHeight = EditorGUILayout.IntSlider("Chart height", chartHeight, 48, 220);
         DrawPlot("Ground speed", " m/s", i => samples[i].groundSpeed, new Color(1f, 0.76f, 0.32f));
         DrawPlot("Altitude above ground", " m", i => samples[i].altitude, new Color(0.24f, 0.84f, 1f));
         DrawPlot("Battery", "%", i => samples[i].battery, new Color(0.53f, 0.91f, 0.54f));

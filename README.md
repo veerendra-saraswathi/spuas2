@@ -1,10 +1,10 @@
 # SPUAS2 · UAS simulation platform
 
-**Unity 6.7 LTS · Terrain and recorded telemetry prototype**
+**Unity 6.7 LTS · Interactive terrain atlas and recorded telemetry prototype**
 
 Replay a time-stamped track over a Luxembourg elevation mesh, inspect altitude and battery history, and export a sample-by-sample validation report. The included five-minute recording takes about ten seconds at 30×. It contains a deliberate GPS gap so reviewers can check whether the displayed distance is trustworthy.
 
-[Run the demo](#run-the-demo) · [Architecture](#architecture) · [Technology stack](#technology-stack) · [Verify the result](#verify-the-result)
+[Explore the atlas](#terrain-atlas) · [Run the demo](#run-the-demo) · [Architecture](#architecture) · [Technology stack](#technology-stack) · [Verify the result](#verify-the-result)
 
 ## RCI problem statement
 
@@ -40,6 +40,27 @@ cd spuas2
 3. Select **Scene** and keep the main Unity Play button **off**. Choose **Tools → SPUAS → Luxembourg track preview**.
 4. Click **Load recording CSV** and select [examples/luxembourg-30m-test.csv](examples/luxembourg-30m-test.csv) from the clone. Click **Frame track**, then **Reset**.
 5. Set **Playback speed** to **30×** and click **Play recording (30×)** in the preview. When it finishes, scroll down to **Export validation CSV** and save to a separate file.
+
+## Terrain atlas
+
+In Edit mode choose **Tools → SPUAS → Terrain atlas**. The atlas contains three 9 × 9 windows from the [Luxembourg elevation raster](spuas-geotiff/SOURCE.txt).
+
+1. Choose **Central → Centre sample → Pin as A**. The elevation is 329 m.
+2. Select **North** for 514 m (+185 m), then **South** for 260 m (−69 m).
+3. Click the 3D surface to select a grid sample. Drag to rotate. Check the selection in **2D grid**.
+4. Use **Copy comparison** to copy coordinates and heights. **Clear A** ends comparison.
+
+The default 6× vertical scale exaggerates relief. Set it to 1× for natural relief. Comparisons always use original heights. Horizontal spacing is approximate. The replay remains on Central.
+
+### Inspect the replay mesh
+
+With the import-check scene open, use **Tools → SPUAS → Terrain elevation** for the colour overlay. Choose **Inspect terrain** and Shift-click the mesh in Scene view for an interpolated ground height. The centre reads 329 m. The overlay uses the local range (200–351 m), while the atlas uses 200–520 m across all regions.
+
+### Review a recording
+
+In **Luxembourg track preview**, drag the timeline or a chart to pause at the nearest sample. Adjust **Chart height** to resize the graphs. The summary reports altitude above ground.
+
+Reset and play the full example at a single speed. Export the validation report and choose **Tools → SPUAS → Validate demo export**. Select the exported CSV. The checker expects the original six-sample example and its filename.
 
 ## Verify the result
 
