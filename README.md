@@ -4,7 +4,7 @@
 
 Replay a time-stamped track over a Luxembourg elevation mesh, inspect altitude and battery history, and export a sample-by-sample validation report. The included five-minute recording takes about ten seconds at 30×. It contains a deliberate GPS gap so reviewers can check whether the displayed distance is trustworthy.
 
-[Explore the atlas](#terrain-atlas) · [Run the demo](#run-the-demo) · [Architecture](#architecture) · [Technology stack](#technology-stack) · [Verify the result](#verify-the-result)
+[Raster explorer](#raster-explorer) · [Explore the atlas](#terrain-atlas) · [Run the demo](#run-the-demo) · [Architecture](#architecture) · [Technology stack](#technology-stack) · [Verify the result](#verify-the-result)
 
 ## RCI problem statement
 
@@ -14,7 +14,7 @@ RCI seeks a real-time 3D environment that combines geographic terrain, multi-air
 
 | Area | Current implementation | Still to demonstrate |
 |---|---|---|
-| Terrain | Luxembourg mesh, XYZ and GeoTIFF conversion examples | General geographic coverage |
+| Terrain | Luxembourg mesh, 2D/3D ASCII grid preview, XYZ and GeoTIFF conversion examples | General geographic coverage |
 | Analysis | Single recorded track, adjustable playback, graphs and CSV export | Multi-aircraft scenario execution and analysis |
 | Simulation | Separate static warehouse camera experiments | Versioned physics plug-in interface and full simulation performance |
 
@@ -40,6 +40,27 @@ cd spuas2
 3. Select **Scene** and keep the main Unity Play button **off**. Choose **Tools → SPUAS → Luxembourg track preview**.
 4. Click **Load recording CSV** and select [examples/luxembourg-30m-test.csv](examples/luxembourg-30m-test.csv) from the clone. Click **Frame track**, then **Reset**.
 5. Set **Playback speed** to **30×** and click **Play recording (30×)** in the preview. When it finishes, scroll down to **Export validation CSV** and save to a separate file.
+
+## Raster explorer
+
+In the Unity Editor open **Tools → SPUAS → Raster explorer**. Switch between **2D map** and **3D terrain**. Drag the 3D view to rotate and click the surface to select a grid sample. Vertical scale changes only the display. Set it to 1× for natural relief.
+
+The bundled [ASCII grid](SPUAS-Terrain-Check/Assets/Editor/Luxembourg.asc.txt) preserves the [terra elevation sample](spuas-geotiff/SOURCE.txt) at its original resolution. Its 95 × 90 cells include 4,608 measured values from 141 to 547 m and 3,942 missing values. The preview builds 8,835 triangles. Horizontal spacing in 3D is approximate. This preview leaves the separate replay scene unchanged.
+
+| Search | Expected height |
+|---|---:|
+| North | 514 m |
+| Central | 329 m |
+| South | 260 m |
+
+### Import a second grid
+
+1. Click **Import ASCII grid** and open [examples/synthetic-hill.asc](examples/synthetic-hill.asc). These artificial elevations test missing data.
+2. Search for `49.025, 6.025`. The centre should show **No data**.
+3. Search for `49.035, 6.025`. The adjacent cell should read **150 m**. In 3D the mesh contains 24 vertices and 26 triangles.
+4. Click **Luxembourg** to restore the default grid.
+
+Use north-up WGS84 decimal degrees, square cells and heights in metres. Confirm the units and coordinate system before importing. Follow the six headers in the example in order, with one row per line starting at the north. Files are limited to 32 MiB and 1,024 cells per side. Grids above 65,536 total cells use 2D only. The importer reads ASCII grids directly. Convert GeoTIFF inputs first.
 
 ## Terrain atlas
 
