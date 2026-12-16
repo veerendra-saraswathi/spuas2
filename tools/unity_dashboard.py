@@ -82,6 +82,62 @@ page = page.replace("RECORDS", str(len(records)))
 page = page.replace("PASSED", str(passed))
 page = page.replace("ROWS", "".join(rows))
 
+
+# Optional resource session report
+if len(sys.argv) > 3:
+    import json
+    from resource_summary import summarize
+
+    samples = [
+        json.loads(line)
+        for line in Path(sys.argv[3]).read_text().splitlines()
+        if line.strip()
+    ]
+
+    stats = summarize(samples)
+    cpu_max = max(100, stats["cpu_peak_percent"])
+    ram_max = max(1, stats["ram_peak_mib"])
+
+    resource_rows = []
+
+    for sample in samples:
+        cpu = float(sample["cpu_percent"])
+        ram = float(sample["rss_mib"])
+        elapsed = float(sample["elapsed_s"])
+
+        resource_rows.append(f"""
+        <tr>
+          <td>{elapsed:.1f} s</td>
+          <td><meter min="0" max="{cpu_max}" value="{cpu}"></meter>
+              {cpu:.1f}%</td>
+          <td><meter min="0" max="{ram_max}" value="{ram}"></meter>
+              {ram:.1f} MiB</td>
+        </tr>
+        """)
+
+    section = f"""
+    <h2>Resource monitoring</h2>
+    <div class="cards">
+      <div class="card">Average CPU
+        <strong>{stats["cpu_mean_percent"]}%</strong>
+      </div>
+      <div class="card">Peak RAM
+        <strong>{stats["ram_peak_mib"]} MiB</strong>
+      </div>
+      <div class="card">Samples
+        <strong>{stats["samples"]}</strong>
+      </div>
+    </div>
+    <table>
+      <thead><tr>
+        <th>Elapsed time</th><th>CPU</th><th>Memory</th>
+      </tr></thead>
+      <tbody>{"".join(resource_rows)}</tbody>
+    </table>
+    """
+
+    page = page.replace("</body>", section + "</body>")
+
 output.parent.mkdir(parents=True, exist_ok=True)
 output.write_text(page, encoding="utf-8")
 print(f"Dashboard generated: {output}")
