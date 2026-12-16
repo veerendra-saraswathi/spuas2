@@ -1,0 +1,90 @@
+# SPUAS2 | P5.1 requirements and MVP gap assessment
+
+**Review date** 17 December 2026 · **Inventory revision** `d13f999` · **Branch** `feat/unity-physics-fleet`
+
+**Decision:** Continue the macOS MVP. Hold the GPU booking until a second checkout can reproduce the demonstration and the benchmark workload is agreed. Windows 10/11 support remains open for delivery. Revisit it after the internal MVP or earlier if the client requests it.
+
+## Basis of review
+
+Source: RCI, *1st Article detailed(3).docx*, Problem 5, “Unmanned Aerial Systems (UAS) Simulation Platform”, pp. 6–8, §§1–9. The supplied SOW sets a 9–12 month schedule. It does not define a separate MVP score, a minimum qualifying swarm size or an FPS aggregation rule.
+
+This assessment uses the supplied terminal inventory, Unity screenshots, recording results and development history. The revision identifies the inventory date. Earlier measurements have no verified run-to-commit mapping. A complete source inspection and witnessed acceptance test remain outstanding.
+
+**Status key:** Demonstrated = observed for the stated case only. Partial = evidence covers some of the requirement. Unverified = insufficient evidence to decide. Deferred = planned later. Optional = excluded from required delivery. No percentage weighting is assumed.
+
+## Evidence register
+
+| ID | Observation | Scope and limitation |
+|---|---|---|
+| E1 | Git reported local and remote-tracking heads at d13f999, 155 tracked files and untracked `imagery/`. The two tracked docs were [Recording](../P4O_RECORDING.md) and [Technical references](../research/TECHNICAL_REFERENCES.md). | The working directory includes local files beyond the tracked revision. |
+| E2 | Unity 6000.7.0f1 (ea2b73bb28cf), JSBSim pinned at 1.3.1. Python discovery ran 32 tests in 0.327 s, all passing. | Python tooling evidence. Unity API coverage and a clean installation have separate acceptance checks. |
+| E3 | The 17 December Unity Console showed 58,081 XYZ points and a completed 30 s P4i run with 4 stock F450 instances, 5 cameras, 5,904/5,904 samples, 9,022 reported frames and 305.5 reported FPS at 1920×1080. | Mac Editor, visual offsets, visual-only terrain, after local imagery restoration. The application timer definition needs review. |
+| E4 | The demo CSV round trip retained 202 rows with no numerical mismatches under the applied tolerance. The live CSV passed the structure check for 416 frames and 2 objects. Both objects had changing XYZ values. | Two different tests. The live file has 832 rows. Matching motion ranges do not establish independent behaviour. |
+| E5 | Earlier GIS and rendering evidence includes [P4g–P4i results](../../results/unity/p4g-p4i-validation-2026-12-16.txt) and [benchmark summary](../../results/unity/benchmark-summary.csv). | Earlier P4i run reported 271.7 FPS. Keep it separate from E3. |
+| E6 | A two-artifact evidence ZIP passed archive checks. The export utility was committed at d13f999. | Archive integrity alone cannot authenticate a run. The inventory does not establish S1.a or S2 ingestion. |
+
+## Requirements matrix
+
+The row suffixes below are local tracking IDs. The numerical prefixes correspond to SOW sections. The evidence column identifies what a reviewer can check today. The final column states what is still needed for closure.
+
+| ID | SOW item | Status | Evidence and next review |
+|---|---|---|---|
+| 1–2 | Real-time geographic environment and compatibility with existing Unity work | Partial | E2–E3 show Unity execution. Confirm interoperability with a client-provided Unity project and the geographic accuracy criteria. |
+| 3-A | Scene generation from raster and vector GIS sources | Partial | E3 and E5 cover raster/elevation work. Vector input evidence is outstanding. |
+| 3-B | Group coordination | Unverified | E3 covers four visually offset runs. No independent coordination acceptance record was supplied. |
+| 3-C | Deployment at the user location | Unverified | Obtain an installation record and site acceptance result. |
+| 4.1-A | GeoTIFF, Shapefile or XYZ elevation import | Demonstrated | E3 shows XYZ loading. Record the supported formats explicitly. The SOW uses “or” here. |
+| 4.1-B | Latitude/longitude georeferencing and named search | Partial | Earlier GIS demonstrations were reported. Capture a repeatable search and a comparison against known coordinates. |
+| 4.1-C | Dynamic level of detail | Demonstrated | E5 records six transitions for one terrain case. Preserve the dataset identity with the next result. |
+| 4.2-A | Create and manage variable-size groups | Partial | E3 shows a fixed four-instance demonstration. User-configurable group management remains unverified. |
+| 4.2-B | Mission scripting, formations and behaviours | Unverified | No complete client-facing demonstration was supplied. |
+| 4.2-C | Inter-object and terrain collision detection and avoidance | Unverified | E3 explicitly states visual-only terrain. No acceptance evidence was supplied. |
+| 4.3-A | Versioned C# interface for configuration, updates and controls | Unverified | E2 identifies an engine dependency. Obtain a published interface contract and API test report. |
+| 4.3-B | Sensor simulation | Unverified | E3 establishes rendered views only. Sensor model coverage and validation are unresolved. |
+| 4.3-C | Managed DLL or Unity Package loading | Unverified | Require a documented plug-in installation and compatibility result. |
+| 4.4-A | Scenario builder with terrain placement, object placement and parameter editing | Unverified | An Editor hierarchy screenshot establishes selection only. Demonstrate the user workflow. |
+| 4.4-B | Start, pause, step, reset, replay and record | Partial | E4 supports capture and export. Verify each control separately for simulation and preview. The replay window shows an X–Z view. |
+| 4.4-C | Live plots of altitude, speed, battery, inter-object distance and sensor data | Partial | E3 shows altitude labels. CPU/RAM plots are separate. The requested live plots remain unverified. |
+| 4.5-A | CSV or JSON logs with time, position, orientation and sensor data | Partial | E4 covers elapsed time, XYZ and quaternion fields. Sensor fields are absent from the reviewed CSV format. |
+| 4.5-B | Common-format mission import | Unverified | Recorded CSV replay does not demonstrate mission import. |
+| 5-A | At least 60 FPS with swarms on a mid-range GPU, RTX 3060 or better as the example | Unverified | E3 is an Editor observation on different hardware. See the performance review below. |
+| 5-B | Scalability and future extension | Unverified | Require evidence across multiple group sizes and an extension example. |
+| 5-C | Learnability for users with basic Unity and Windows experience | Unverified | Record a walkthrough by a representative user without developer intervention. |
+| 5-D | Windows 10/11 support | Deferred | Internal scheduling decision. Keep open for final delivery unless the client approves a scope change. |
+| 5-E | Linux build | Optional | No current MVP commitment. |
+| 5-F / 8 | Comprehensive API documentation and strict plug-in version compatibility | Unverified | E1 lists no dedicated API reference. Verify documentation and version checks together. |
+| 6-A | Complete source and compiled builds | Partial | E1–E3 show source and Editor execution. Verify a clean installation and distributable build. |
+| 6-B | User guide, developer API reference and plug-in tutorial | Partial | E1 provides a recording guide and bibliography. Complete the three delivery documents. |
+| 6-C | Sample aerodynamic and battery-consumption plug-ins | Unverified | No separately loadable sample packages evidenced. |
+| 6-D | API unit tests and benchmarks for various group sizes | Partial | E2 and E5 show general testing and measurements. Obtain API-specific coverage and comparable runs at multiple sizes. |
+| 8 | Open GIS data and Unity compatibility | Partial | E3 depended on a local image. Verify dataset origin, attribution, permitted use and availability on another machine. |
+
+**Administrative review (§§7–9):** Track the schedule separately from functionality. Maintain prior-work evidence, proposed engineers’ CVs and experience, collaborators and willingness to work on-site for the full project in the controlled submission pack. Keep personal CVs outside the public repository.
+
+## P5.2 | Reproduce the Mac demonstration
+
+1. Record the full Git revision, Unity version, Python version and installed dependencies. Check a fresh checkout without changing the working project.
+2. Document each external asset below with its verified source, release, checksum, acquisition or conversion steps, attribution and distribution decision. Supply a private provisioning procedure where necessary.
+3. Confirm that a new checkout can load the assets and start the review without absolute paths to the original workspace. Retain the log and document any manual prerequisite.
+4. Save the Python test summary and the separate Unity runtime result. Record failures as well as successful attempts.
+
+| Local dependency | Current observation |
+|---|---|
+| `imagery/Luxembourg/Luxembourg-Terra-2022-07-19.png` | A missing path previously interrupted initialization. The subsequent run succeeded after restoration. The inventory still reports the imagery directory as untracked. |
+| `SPUAS-Terrain-Check/Assets/LuxembourgGLO30.xyz` | Local terrain file excluded from Git. Confirm origin and matching Unity metadata before handoff. |
+
+## P5.3 | Performance review and rental decision
+
+**SOW minimum:** ≥60 FPS with swarms on a mid-range GPU, with RTX 3060 or better given as an example. Section 6 also requires benchmarks at various swarm sizes.
+
+**Clarify before acceptance:** Agree the qualifying scenario and group sizes, build type, resolution, graphics settings, duration, timing interval, FPS statistic and treatment of repeated runs. These details are proposed review fields. The SOW gives no fixed values for them beyond the stated threshold and hardware description.
+
+**Timing discrepancy:** E3 reports 9,022 frames over 30 simulated seconds and 305.5 FPS. Dividing by 30 gives 300.7 frames per simulated second. The two figures may use different clocks. Check the actual wall-clock measurement window and frame counter before quoting a sustained rendering rate.
+
+**Book only when** the package is reproducible, the hardware and graphics environment can run the intended build, and the benchmark conditions are documented. Prefer a reference-class machine if available. A faster GPU result applies to the hardware tested. Jetson is outside the specified hardware requirement. Windows remains deferred for the internal MVP. An interim run on another OS cannot establish Windows support.
+
+**Keep with each result:** revision, build ID, platform, GPU and driver, display settings, dataset identifiers, scenario identifier, workload size, elapsed wall time, rendered frames, reported FPS, raw log and verdict. Separate internal observations from client-witnessed results.
+
+## Scope and next review
+
+Retain the evidence exporter as an optional handoff mechanism. S1.a and S2 integration, Jetson and Omniverse are outside the named deliverables for Problem 5. Give them no SOW credit. Revisit a row when new test evidence or client clarification is available. Preserve the earlier result and its limitations. Do not derive a completion percentage from these rows without agreed weights.
