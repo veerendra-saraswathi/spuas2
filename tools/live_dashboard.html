@@ -1,0 +1,91 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SPUAS2 · Process monitor</title>
+<style>
+*{box-sizing:border-box}body{background:#0d171d;color:#edf5f5;font:15px system-ui;margin:0}
+main{max-width:1100px;margin:auto;padding:5vh 4vw}header,nav{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header{border-bottom:1px solid #32424b;padding-bottom:20px}b{letter-spacing:2px;color:#65e2c3}
+h1{font-size:30px;letter-spacing:-1px;margin:30px 0 18px}h2{font-size:18px;margin:32px 0 12px}
+span,small,th,label{color:#aac0c9}button,select{background:#20333e;color:inherit;border:1px solid #425763;border-radius:7px;padding:10px 14px;font:inherit;cursor:pointer}
+select{max-width:100%;margin-left:auto}button:disabled{opacity:.4;cursor:default}#start{background:#68e6c3;color:#082721;font-weight:650}
+#status{margin-left:auto;color:#68e6c3}#error{color:#ffab85}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:18px}
+article,table{background:#15242d;border-radius:12px}article{padding:22px}strong{display:block;font-size:32px;margin:6px 0 16px}
+canvas{width:100%;height:160px;display:block}table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:14px;border-bottom:1px solid #31434e}div{overflow:auto}p,td,strong{font-variant-numeric:tabular-nums}
+</style>
+<main>
+<header><b>SPUAS2</b><span id="pid"></span><span id="status" role="status">Connecting…</span></header>
+<h1>Process monitor</h1>
+<nav><button id="start" disabled>Start recording</button><button id="stop" disabled>Stop</button>
+<select aria-label="Session history" id="history"><option value="">Current session</option></select></nav>
+<p role="alert" id="error"></p>
+<section>
+<article><span>CPU utilization</span><strong id="cpu">—</strong><canvas id="cpuChart"></canvas><small id="cpuScale"></small></article>
+<article><span>Resident memory</span><strong id="ram">—</strong><canvas id="ramChart"></canvas><small id="ramScale"></small></article>
+</section>
+<p id="range"></p><small>One process only. CPU can exceed 100% across cores. Live charts show the latest 120 samples.</small>
+<h2>Recorded benchmarks</h2>
+<div><table><thead><tr><th>Milestone</th><th>Status</th><th>FPS</th><th>Frames</th><th>Resolution</th></tr></thead><tbody></tbody></table></div>
+<p id="empty"></p>
+</main>
+<script>
+const el=id=>document.getElementById(id), menu=el('history')
+let past=null, busy=false
+function chart(id,key,unit,color,rows){
+ const c=el(id+'Chart'),g=c.getContext('2d'),w=c.width=c.clientWidth*2,h=c.height=320
+ const max=rows.reduce((v,r)=>Math.max(v,r[key]),id==='cpu'?100:1)*1.05
+ const first=rows[0]?.elapsed_s||0, duration=rows.at(-1)?.elapsed_s-first
+ el(id).textContent=rows.length?rows.at(-1)[key].toFixed(1)+unit:'—'
+ el(id+'Scale').textContent='0 – '+max.toFixed(1)+unit
+ g.strokeStyle='#31434e'
+ for(let j=0;j<=4;j++){g.beginPath();g.moveTo(0,j*h/4);g.lineTo(w,j*h/4);g.stroke()}
+ g.beginPath();g.strokeStyle=color;g.lineWidth=4
+ rows.forEach(r=>g.lineTo(3+(w-6)*(r.elapsed_s-first)/(duration||1),h-3-(h-6)*r[key]/max))
+ if(rows.length===1)g.lineTo(9,h-3-(h-6)*rows[0][key]/max)
+ g.stroke()
+}
+function draw(rows){
+ chart('cpu','cpu_percent','%','#68e6c3',rows)
+ chart('ram','rss_mib',' MiB','#83bfff',rows)
+ el('range').textContent=rows.length?(menu.value?'Replay':'Current session')+' · PID '+rows[0].pid+' · '+rows.length+' samples shown · '+rows[0].elapsed_s.toFixed(1)+' – '+rows.at(-1).elapsed_s.toFixed(1)+' s':'No samples yet'
+}
+async function get(path,post=false){
+ const r=await fetch(path,post?{method:'POST',headers:{'X-SPUAS':'1'}}:{})
+ if(!r.ok)throw Error('Request failed ('+r.status+')')
+ return r.json()
+}
+async function refresh(action){
+ if(busy)return
+ busy=true
+ try{
+ const s=await get(action||'/state',!!action)
+ el('status').textContent=s.active?'Recording':'Stopped'
+ el('pid').textContent='Monitor PID '+s.pid
+ el('start').disabled=s.active;el('stop').disabled=!s.active
+ el('error').textContent=s.error
+ const old=action?'':menu.value
+ if(menu.dataset.names!==JSON.stringify(s.history)){
+ menu.replaceChildren(new Option('Current session',''),...s.history.map(n=>new Option(n,n)))
+ menu.dataset.names=JSON.stringify(s.history)
+ }
+ menu.value=old
+ if(!menu.value)draw(s.rows)
+ else if(!past||past.name!==old||old===s.name){
+ const rows=await get('/history/'+encodeURIComponent(old))
+ if(menu.value===old){past={name:old,rows};draw(rows)}
+ }else draw(past.rows)
+ const body=document.querySelector('tbody');body.replaceChildren()
+ for(const b of s.benchmarks){
+ const tr=body.insertRow()
+ for(const k of ['milestone','status','fps','rendered_frames','resolution'])tr.insertCell().textContent=b[k]||'—'
+ }
+ el('empty').textContent=s.benchmarks.length?'':'No benchmark summary available.'
+ }catch(e){el('error').textContent=e.message;el('status').textContent='Update failed'}
+ finally{busy=false}
+}
+el('start').onclick=()=>refresh('/start')
+el('stop').onclick=()=>refresh('/stop')
+menu.onchange=()=>refresh()
+refresh();setInterval(()=>refresh(),1000)
+</script></html>
