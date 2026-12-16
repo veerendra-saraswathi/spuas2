@@ -1,0 +1,342 @@
+
+using System.IO;
+using System.Globalization;
+using System.Collections.Concurrent;
+using Process=System.Diagnostics.Process;
+// SPUAS P4i. Read-only telemetry from a local JSBSim subprocess.
+using System;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+#if UNITY_EDITOR
+using UnityEditor;
+#endif
+
+namespace Spuas.Lab
+{
+    public sealed class SpuasFleetViews : MonoBehaviour
+    {
+        const string Key="Spuas.P4i.launch";
+        const int Layer=30;
+        const int Count=1476;
+        FleetSweep fleet;
+        string status="Starting";
+        bool stopped;
+        int frame;
+        readonly Transform[] drones=new Transform[4];
+        readonly Transform[,] blades=new Transform[4,4];
+        readonly LineRenderer[] trails=new LineRenderer[4];
+        readonly double[] clearance=new double[4], ground=new double[4];
+        readonly Color[] colors={new Color(.25f,1,.89f),new Color(1,.79f,.25f),new Color(.55f,.82f,1),new Color(1,.57f,.65f)};
+        float V(int j,int field)=>fleet.feeds[j].Values[frame*8+field];
+        readonly System.Collections.Generic.List<Material> materials=new System.Collections.Generic.List<Material>();
+
+
+        float angle;
+        Scene lab;
+#if UNITY_EDITOR
+        [MenuItem("Tools/SPUAS/Physics lab/Fleet views (4 drones)")]
+        static void Run()
+        {
+            if(EditorApplication.isPlayingOrWillChangePlaymode)
+            { Debug.LogWarning("SPUAS P4i | Stop Play Mode before starting the lab."); return; }
+            SessionState.SetBool(Key,true);
+            EditorApplication.EnterPlaymode();
+        }
+        [InitializeOnLoadMethod]
+        static void Register()
+        {
+            EditorApplication.playModeStateChanged-=Changed;
+            EditorApplication.playModeStateChanged+=Changed;
+        }
+        static void Changed(PlayModeStateChange state)
+        {
+            if(state==PlayModeStateChange.EnteredEditMode) SessionState.EraseBool(Key);
+            if(state!=PlayModeStateChange.EnteredPlayMode || !SessionState.GetBool(Key,false)) return;
+            SessionState.EraseBool(Key);
+            var scene=SceneManager.CreateScene("SPUAS P4i "+Guid.NewGuid().ToString("N"),
+                new CreateSceneParameters(LocalPhysicsMode.None));
+            var host=new GameObject("SPUAS F450");
+            SceneManager.MoveGameObjectToScene(host,scene);
+            host.AddComponent<SpuasFleetViews>();
+        }
+#endif
+        GameObject Node(string label,Transform parent,Vector3 p)
+        {
+            var go=new GameObject(label);
+            SceneManager.MoveGameObjectToScene(go,lab);
+            go.layer=Layer;
+            go.transform.SetParent(parent,false);
+            go.transform.localPosition=p;
+            return go;
+        }
+        Material Paint(string hex)
+        {
+            var shader=Shader.Find("Unlit/Color") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if(!shader) throw new InvalidOperationException("No unlit shader available");
+            var mat=new Material(shader);
+            ColorUtility.TryParseHtmlString("#"+hex,out Color c);
+            mat.color=c; materials.Add(mat); return mat;
+        }
+        Transform Part(Transform parent,Vector3 p,Vector3 size,Material mat,PrimitiveType type=PrimitiveType.Cube)
+        {
+            var go=GameObject.CreatePrimitive(type);
+            go.GetComponent<Collider>().enabled=false;
+            SceneManager.MoveGameObjectToScene(go,lab);
+            go.layer=Layer; go.transform.SetParent(parent,false);
+            go.transform.localPosition=p; go.transform.localScale=size;
+            go.GetComponent<Renderer>().sharedMaterial=mat;
+            return go.transform;
+        }
+        void Start()
+        {
+            lab=gameObject.scene;
+            for(int j=0;j<4;j++){
+            var drone=drones[j]=Node(names[j+1],transform,Vector3.zero).transform;
+            trails[j]=Line(colors[j]); trails[j].widthMultiplier=.13f;
+            var dark=Paint("294559"); var light=Paint("DBF1FC"); var cyan=Paint("3CDAD0"); var gold=Paint("FFB556");
+            cyan.color=colors[j];
+            Part(drone,Vector3.zero,new Vector3(.47f,.24f,.63f),dark);
+            Part(drone,Vector3.up*.13f,new Vector3(.43f,.08f,.58f),cyan);
+            Part(drone,new Vector3(0,0,.32f),new Vector3(.24f,.065f,.025f),gold);
+            int k=0;
+            for(int x=-1;x<=1;x+=2)
+            {
+                Part(drone,new Vector3(x*.19f,-.15f,0),new Vector3(.05f,.10f,.5f),light);
+                for(int z=-1;z<=1;z+=2)
+                {
+                    var hub=new Vector3(x*.51f,0,z*.51f);
+                    Part(drone,hub*.5f,new Vector3(.075f,.07f,hub.magnitude),light).localRotation=Quaternion.LookRotation(hub);
+                    Part(drone,hub,new Vector3(.14f,.09f,.14f),dark,PrimitiveType.Cylinder);
+                    blades[j,k++]=Part(drone,hub+Vector3.up*.11f,new Vector3(.72f,.02f,.062f),z>0?cyan:light);
+                }
+            }
+            }
+            try{
+                BuildMap();
+                surface.sharedMesh=levels[0];
+                for(int i=0;i<5;i++){
+                    var cam=cameras[i]=Node(names[i],transform,Vector3.zero).AddComponent<Camera>();
+                    cam.clearFlags=CameraClearFlags.SolidColor;
+                    cam.depth=100+i;
+                    cam.backgroundColor=new Color(.24f,.4f,.53f);
+                    cam.cullingMask=1<<Layer; cam.farClipPlane=25000; cam.nearClipPlane=.1f;
+                    cam.orthographic=i==0; cam.fieldOfView=48;
+                    cam.transform.rotation=Quaternion.Euler(i==0?90:38,i==0?0:24,0);
+                }
+                Camera.onPostRender+=Rendered;
+                Launch();
+            }catch(Exception e){Fail(e);}
+        }
+        readonly Camera[] cameras=new Camera[5];
+        readonly string[] names={"Fleet","D1","D2","D3","D4"};
+        int main, width, height, lastFrame=-1, seen, sets;
+        double started, fps;
+        bool finishing;
+        void Rendered(Camera cam){
+            if(stopped || fleet==null || fleet.Matched==0)return;
+            int i=Array.IndexOf(cameras,cam);
+            if(i<0)return;
+            if(lastFrame!=Time.frameCount){lastFrame=Time.frameCount;seen=0;}
+            int bit=1<<i;
+            if((seen&bit)!=0)return;
+            seen|=bit;
+            if(seen==31){
+                sets++;
+                if(finishing)Finish();
+            }
+        }
+        Texture2D photo;
+        GloGrid grid;
+        readonly Mesh[] levels=new Mesh[1];
+        MeshFilter surface;
+        Texture2D relief;
+        Material mapPaint;
+        bool shade=true;
+        LineRenderer Line(Color tint)
+        {
+            var r=Node("Flight path",transform,Vector3.zero).AddComponent<LineRenderer>();
+            var mat=Paint("FFFFFF");mat.color=tint;r.sharedMaterial=mat;
+            r.useWorldSpace=true;r.positionCount=0;r.numCapVertices=4;return r;
+        }
+        void BuildMap()
+        {
+            string file=Path.GetFullPath(Path.Combine(Application.dataPath,"..","..","imagery","Luxembourg","Luxembourg-Terra-2022-07-19.png"));
+            photo=new Texture2D(2,2,TextureFormat.RGBA32,true);
+            if(!photo.LoadImage(File.ReadAllBytes(file))||photo.width!=760||photo.height!=720)
+                throw new FormatException("Expected 760 x 720 Luxembourg Terra imagery");
+            photo.wrapMode=TextureWrapMode.Clamp;
+            grid=new GloGrid(Path.Combine(Application.dataPath,"LuxembourgGLO30.xyz"));
+            const int N=GloGrid.Side;
+            var pixels=new Color32[N*N];
+            for(int r=0;r<N;r++)for(int c=0;c<N;c++){
+                int i=r*N+c;
+                float slopeX=(grid.h[i+(c<240?1:0)]-grid.h[i-(c>0?1:0)])/(float)(GloGrid.DX*(c==0||c==240?1:2));
+                float slopeZ=(grid.h[i-(r>0?N:0)]-grid.h[i+(r<240?N:0)])/(float)(GloGrid.DZ*(r==0||r==240?1:2));
+                var normal=new Vector3(-slopeX,1,-slopeZ).normalized;
+                float light=Vector3.Dot(normal,new Vector3(-.6f,.57f,.56f).normalized);
+                var rgb=photo.GetPixelBilinear((43.5f+c/30f)/95f,1-(40.5f+r/30f)/90f);
+                var tint=Color.Lerp(new Color(.12f,.34f,.29f),new Color(.76f,.78f,.52f),Mathf.InverseLerp(185,400,grid.h[i]));
+                Color col=Color.Lerp(tint,rgb,.43f)*Mathf.Clamp(.35f+light*1.26f,.3f,1.6f);
+                col.a=1;pixels[(240-r)*N+c]=col;
+            }
+            relief=new Texture2D(N,N,TextureFormat.RGBA32,true){wrapMode=TextureWrapMode.Clamp};
+            relief.SetPixels32(pixels);relief.Apply(true,true);
+            for(int l=0;l<1;l++){
+                int step=grid.stride[l],size=240/step+1;
+                var points=new Vector3[size*size];var uv=new Vector2[points.Length];
+                for(int i=0;i<points.Length;i++){
+                    int r=i/size*step,c=i%size*step;
+                    points[i]=new Vector3((float)((c-120)*GloGrid.DX),grid.h[r*N+c]-grid.h[GloGrid.Mid],(float)((120-r)*GloGrid.DZ));
+                    uv[i]=new Vector2((c+.5f)/N,1-(r+.5f)/N);
+                }
+                var m=levels[l]=new Mesh{name="GLO-30 level "+l};
+                m.vertices=points;m.uv=uv;m.triangles=grid.Triangles(l);m.RecalculateBounds();
+            }
+            var map=Node("Luxembourg • Copernicus",transform,Vector3.zero);
+            surface=map.AddComponent<MeshFilter>();
+            mapPaint=new Material(Shader.Find("Unlit/Texture"));
+            materials.Add(mapPaint);map.AddComponent<MeshRenderer>().sharedMaterial=mapPaint;
+            PaintSurface();
+            Debug.Log($"SPUAS P4i | Loaded {grid.h.Length} XYZ points | start elevation {grid.h[GloGrid.Mid]:F2} m");
+        }
+        void PaintSurface(){
+            mapPaint.mainTexture=shade?relief:photo;
+            // UV at .5/241 maps to the centre of source column 43 and row 40.
+            mapPaint.mainTextureScale=shade?Vector2.one:new Vector2(241f/2850,241f/2700);
+            mapPaint.mainTextureOffset=shade?Vector2.zero:new Vector2(1304.5f/2850,1244.5f/2700);
+        }
+        void Place(int j,int i){
+            var track=fleet.tracks[j];
+            double x=fleet.x[j]+track.east,z=fleet.z[j]+track.north;
+            var data=fleet.feeds[j].Values;
+            double y=ground[j]+data[i*8+1];
+            clearance[j]=y-grid.Height(x,z);
+            Vector3 p=new Vector3((float)x,(float)(y-grid.h[GloGrid.Mid]),(float)z);
+            drones[j].position=p;
+            trails[j].positionCount=i+1;
+            trails[j].SetPosition(i,p);
+        }
+        void View(){
+            width=Screen.width;height=Screen.height;
+            for(int i=0;i<5;i++){
+                var c=cameras[i];
+                int slot=i==main?0:i==0?main:i;
+                c.rect=slot==0?new Rect(0,.16f,.5f,.84f):
+                    new Rect(.5f+((slot-1)%2)*.25f,slot<=2?.58f:.16f,.25f,.42f);
+                c.aspect=Mathf.Max(1,c.pixelWidth)/(float)Mathf.Max(1,c.pixelHeight);
+                c.orthographicSize=Mathf.Max(130,240/c.aspect);
+                var target=i==0?new Vector3(-60,0,-41):drones[i-1].position;
+                c.transform.position=target-c.transform.forward*(i==0?9500:6);
+            }
+        }
+        double deadline;
+        void Finish(){
+            fps=sets/Math.Max(.001,Time.realtimeSinceStartupAsDouble-started);
+            bool pass=sets>0 && fleet.Done && fleet.Matched==Count && seen==31;
+            for(int j=0;j<4;j++){
+                pass &= fleet.tracks[j].count==Count && fleet.feeds[j].Received==Count;
+                Debug.Log($"SPUAS P4i | D{j+1} | {fleet.feeds[j].Received} samples | map clearance {clearance[j]:F3} m");
+            }
+            status=pass?"Complete":"Check Console";
+            Debug.Log($"SPUAS P4i | {(pass?"PASS":"INCOMPLETE")} | {4*fleet.Matched}/5904 samples | {sets} five-camera frames | {fps:F1} FPS | {width}x{height} | startup {fleet.Startup:F2} s | peak worker RSS sum {fleet.PeakRss:F1} MiB | max lead {fleet.Lead} samples");
+            StopStream();
+        }
+        void Launch(){
+            StopStream(); fleet=null;
+            frame=sets=seen=0;fps=0;lastFrame=-1;finishing=false;
+            status="Starting";stopped=false;
+            try{
+                var home=Environment.GetFolderPath(Environment.SpecialFolder.Personal);
+                var python=Path.GetFullPath(Path.Combine(Application.dataPath,"..","..",".venv-jsb","bin","python"));
+                if(!File.Exists(python))python=Path.GetFullPath(Path.Combine(Application.dataPath,"..","..",".venv-jsb","bin","python"));
+                for(int j=0;j<4;j++){
+                    drones[j].gameObject.SetActive(false);trails[j].positionCount=0;
+                    drones[j].position=Vector3.zero;
+                }
+                View();
+                fleet=new FleetSweep(4,Path.Combine(Application.dataPath,"Editor","Luxembourg.asc.txt"),python);
+                for(int j=0;j<4;j++)ground[j]=grid.Height(fleet.x[j],fleet.z[j]);
+                Debug.Log("SPUAS P4i | Four stock F450 simulations with visual offsets | five cameras");
+            }catch(Exception e){Fail(e);}
+        }
+        void Fail(Exception e)
+        {
+            status="Error • see Console"; StopStream();
+            Debug.LogError("SPUAS P4i | "+e.ToString());
+        }
+        void StopStream(){stopped=true;fleet?.Dispose();}
+        void OnDisable(){Camera.onPostRender-=Rendered; StopStream();}
+        void Update()
+        {
+            if(fleet==null)return;
+            if(width!=Screen.width||height!=Screen.height)View();
+            if(stopped)return;
+            if(finishing){if(Time.realtimeSinceStartupAsDouble>deadline)Finish();return;}
+            try {
+                int previous=fleet.Matched;
+                fleet.Poll(Place);
+                if(previous!=fleet.Matched){
+                    frame=fleet.Matched-1;
+                    if(previous==0)started=Time.realtimeSinceStartupAsDouble;
+                    status="LIVE";
+                    for(int j=0;j<4;j++){
+                        var drone=drones[j];
+                        if(previous==0)drone.gameObject.SetActive(true);
+                        drone.rotation=Quaternion.Euler(-V(j,6),V(j,7),-V(j,5));
+                        angle=(V(j,0)*610)%360;
+                        for(int k=0;k<4;k++)blades[j,k].localRotation=Quaternion.Euler(0,(k==0||k==3?angle:-angle)+k*45,0);
+                    }
+                    View();
+                }
+                if(fleet.Done){
+                    finishing=true;seen=0; deadline=Time.realtimeSinceStartupAsDouble+3;
+                    status="Checking views";
+                }
+            }
+            catch(Exception e){Fail(e);}
+        }
+        void OnGUI(){
+            if(fleet==null){GUI.Label(new Rect(20,20,500,40),status);return;}
+            var old=GUI.matrix;var color=GUI.color;
+            float sc=Mathf.Min(Screen.width/1080f,Screen.height/600f);
+            if(sc<=0)return;
+            GUI.matrix=Matrix4x4.Scale(new Vector3(sc,sc,1));
+            float w=Screen.width/sc,h=Screen.height/sc,y=.84f*h;
+            var ink=new Color(.035f,.085f,.14f);
+            var mint=new Color(.28f,.96f,.84f);
+            var style=new GUIStyle(GUI.skin.label){fontSize=16,fontStyle=FontStyle.Bold};
+            style.normal.textColor=Color.white;
+            void Box(float x,float top,float a,float b,Color tint){
+                GUI.color=tint;GUI.DrawTexture(new Rect(x,top,a,b),Texture2D.whiteTexture);GUI.color=Color.white;
+            }
+            void Txt(float x,float top,string msg)=>GUI.Label(new Rect(x,top,620,26),msg,style);
+            Box(w*.5f-1,0,2,y,ink);Box(w*.75f-1,0,2,y,ink);Box(w*.5f,y/2-1,w*.5f,2,ink);
+            for(int i=0;i<5;i++){
+                var c=cameras[i];var r=c.rect;
+                float x=r.x*w+8,t=(1-r.yMax)*h+8;
+                string caption="Fleet   /   North up";
+                if(i>0){
+                    int j=i-1;
+                    caption=fleet.Matched==0?names[i]+"   Waiting":$"{names[i]}   AGL {V(j,1):F1}   Map {clearance[j]:F1} m";
+                }
+                Box(x,t,244,28,ink);Box(x,t,4,28,i==0?mint:colors[i-1]);Txt(x+9,t,caption);
+                if(i!=0 || fleet.Matched==0)continue;
+                for(int j=0;j<4;j++){
+                    var p=c.WorldToViewportPoint(drones[j].position);
+                    float u=(r.x+p.x*r.width)*w,v=(1-r.y-p.y*r.height)*h;
+                    Box(u-16,v-12,32,25,ink);Box(u-16,v+12,32,3,colors[j]);Txt(u-12,v-13,names[j+1]);
+                }
+            }
+            Box(0,y,w,h-y,ink);Box(0,y,w*fleet.Matched/Count,3,mint);
+            Txt(14,y+10,$"{status}    {V(0,0):F2} s    {4*fleet.Matched}/5904 samples    {sets} frames    {(fps>0?fps.ToString("F1")+" FPS":"")}");
+            Txt(14,y+48,"Four stock F450 runs   /   Local offsets   /   Visual terrain only");
+            int next=GUI.Toolbar(new Rect(w-420,y+10,408,31),main,names);
+            if(next!=main){main=next;View();}
+            if(GUI.Button(new Rect(w-420,y+48,132,31),shade?"Show Terra":"Show relief")){shade=!shade;PaintSurface();}
+            if(GUI.Button(new Rect(w-282,y+48,132,31),"New run"))Launch();
+            if(!stopped && GUI.Button(new Rect(w-144,y+48,132,31),"Stop")){StopStream();status="Stopped";}
+            GUI.matrix=old;GUI.color=color;
+        }
+        void OnDestroy(){StopStream(); foreach(var m in levels)if(m)Destroy(m);if(relief)Destroy(relief); if(photo)Destroy(photo); foreach(var m in materials)if(m)Destroy(m);}
+    }
+}

@@ -8,6 +8,30 @@ using UnityEngine.SceneManagement;
 
 public sealed class SpuasTrackPreview : EditorWindow
 {
+    [MenuItem("Tools/SPUAS/Luxembourg track preview")]
+    static void Open() => GetWindow<SpuasTrackPreview>("Track preview");
+
+    SpuasRecordingPanel panel;
+    void OnEnable() { panel=new SpuasRecordingPanel(Repaint); panel.Connect(); }
+    void OnDisable() { panel?.Disconnect(); panel=null; }
+    void OnGUI() => panel?.Panel();
+}
+
+internal sealed class SpuasRecordingPanel
+{
+    readonly Action Repaint;
+    internal SpuasRecordingPanel(Action refresh) { Repaint=refresh; }
+    internal void LoadLocal(string path)
+    {
+        if(chase && Ready) FrameFleet();
+        running=false; vehicles=null;
+        Load(File.ReadAllText(path),Path.GetFileName(path),path);
+        ChangeRate(3,EditorApplication.timeSinceStartup);
+        SceneView.RepaintAll();
+    }
+    internal string Caption => vehicles!=null ? $"Fleet replay   /   {clock:0.0} s" : samples==null || !terrain || terrain.gameObject.scene!=SceneManager.GetActiveScene()
+        ? "No active recording" : $"{recordingSource}   /   {samples[index].time:0.##} s   /   {(samples[index].fixedGps ? "GPS fix" : "GPS gap")}";
+
     // Pixel-centre georeference of the 9 x 9 Luxembourg OBJ, in row-major order.
     const double West = 6.104166666666667, North = 49.85416666666667, Step = 1.0 / 120.0;
     const int Side = 9;
@@ -135,17 +159,15 @@ public sealed class SpuasTrackPreview : EditorWindow
     Sample[] samples;
     string status = "Open the Luxembourg import scene, then load its anchors.";
 
-    [MenuItem("Tools/SPUAS/Luxembourg track preview")]
-    static void Open() => GetWindow<SpuasTrackPreview>("Track preview");
-
-    void OnEnable()
+    internal void Connect()
     {
         SceneView.duringSceneGui += Draw;
         EditorApplication.update += Tick;
     }
 
-    void OnDisable()
+    internal void Disconnect()
     {
+        running=false;
         playing = false;
         EditorApplication.update -= Tick;
         SceneView.duringSceneGui -= Draw;
@@ -219,6 +241,7 @@ public sealed class SpuasTrackPreview : EditorWindow
 
     void Tick()
     {
+        if(vehicles!=null) { FleetTick(); return; }
         if (!playing) return;
         if (!terrain || terrain.gameObject.scene != SceneManager.GetActiveScene() ||
             EditorApplication.isPlayingOrWillChangePlaymode)
@@ -440,11 +463,14 @@ public sealed class SpuasTrackPreview : EditorWindow
         }
     }
 
-    void OnGUI()
+    internal void Panel()
     {
         using (var panel = new EditorGUILayout.ScrollViewScope(scroll))
         {
             scroll = panel.scrollPosition;
+            if(vehicles!=null) { FleetControls(); return; }
+            if(GUILayout.Button("Two-drone replay")) { StartFleet(); return; }
+            if(fleetError!=null) EditorGUILayout.HelpBox(fleetError,MessageType.Warning);
             DrawControls();
         }
     }
@@ -479,7 +505,7 @@ public sealed class SpuasTrackPreview : EditorWindow
                 bounds.Encapsulate(ground);
                 bounds.Encapsulate(ground + Vector3.up * samples[i].altitude);
             }
-            var view = SceneView.lastActiveSceneView ?? GetWindow<SceneView>();
+            var view = SceneView.lastActiveSceneView ?? EditorWindow.GetWindow<SceneView>();
             view.Focus();
             view.rotation = Quaternion.Euler(90f, 0f, 0f);
             view.orthographic = true;
@@ -542,6 +568,7 @@ public sealed class SpuasTrackPreview : EditorWindow
 
     void Draw(SceneView view)
     {
+        if(vehicles!=null) { DrawFleet(); return; }
         if (anchors == null || !terrain || terrain.gameObject.scene != SceneManager.GetActiveScene()) return;
         using (new Handles.DrawingScope(Color.cyan))
         {
@@ -560,6 +587,277 @@ public sealed class SpuasTrackPreview : EditorWindow
                     Handles.Label(point, "   " + samples[i].time + " s   " + samples[i].altitude + " m AGL");
                 }
                 previous = point;
+            }
+        }
+    }
+
+    // Each vehicle uses the existing parser and mesh resolver without subscribing
+    // to its own editor callbacks. All positioning uses one recording clock.
+    SpuasRecordingPanel[] vehicles;
+    int focus;
+    double clock, stamp, painted;
+    bool running;
+    string fleetError;
+    const string Second = @"time_s,altitude_m,battery_pct,latitude_deg,longitude_deg
+0,45,92,49.8375,6.1625
+50,48,91,49.8375,6.15416667
+100,50,90,49.8375,6.14583333
+150,48,89,49.8375,6.1375
+200,45,88,49.8375,6.12916667
+250,42,87,49.8375,6.12083333
+300,40,86,49.8375,6.1125";
+    double End => Math.Max(vehicles[0].samples[^1].time, vehicles[1].samples[^1].time);
+    bool Ready => vehicles != null && vehicles[0].terrain &&
+        vehicles[0].terrain.gameObject.scene == SceneManager.GetActiveScene() &&
+        !EditorApplication.isPlayingOrWillChangePlaymode;
+    void StartFleet()
+    {
+        try
+        {
+            var a = new SpuasRecordingPanel(Repaint);
+            var b = new SpuasRecordingPanel(Repaint);
+            a.Load(File.ReadAllText(Path.Combine(Application.dataPath,"..","..","examples","luxembourg-30m-test.csv")), "UAV 01");
+            b.Load(Second, "UAV 02");
+            playing = running = false;
+            vehicles = new[]{a,b};
+            fleetError = null;
+            focus = 0;
+            clock = 0;
+            rateIndex = 3;
+            VerifyTracks();
+            FrameFleet();
+        }
+        catch(Exception ex) { vehicles = null; fleetError = ex.Message; }
+    }
+    void FrameFleet()
+    {
+        chase=null;
+        Bounds? box = null;
+        foreach(var v in vehicles)
+            for(int i=0;i<v.samples.Length;i++)
+                if(v.anchors[i].HasValue)
+                {
+                    var p=v.Point(i);
+                    var bounds=box ?? new Bounds(p,Vector3.zero);
+                    bounds.Encapsulate(p);
+                    box=bounds;
+                }
+        if(!box.HasValue) return;
+        var view=SceneView.lastActiveSceneView ?? EditorWindow.GetWindow<SceneView>();
+        view.rotation=Quaternion.Euler(90,0,0);
+        view.orthographic=true;
+        view.Frame(box.Value,true);
+        SceneView.RepaintAll();
+    }
+    Vector3 Point(int i) => terrain.TransformPoint(anchors[i].Value)+Vector3.up*samples[i].altitude;
+    int At(double t)
+    {
+        if(t<samples[0].time || t>samples[^1].time) return -1;
+        int i=0;
+        while(i+1<samples.Length && samples[i+1].time<=t) i++;
+        return i;
+    }
+    Vector3? Position(double t)
+    {
+        int i=At(t);
+        if(i<0 || !anchors[i].HasValue) return null;
+        // Hold the latest fix until an explicit gap. Never bridge a missing sample.
+        if(i+1==samples.Length || !anchors[i+1].HasValue) return Point(i);
+        float f=(float)((t-samples[i].time)/(samples[i+1].time-samples[i].time));
+        return Vector3.Lerp(Point(i),Point(i+1),f);
+    }
+    void FleetTick()
+    {
+        if(!running) return;
+        if(!Ready) { running=false; Repaint(); SceneView.RepaintAll(); return; }
+        double now=EditorApplication.timeSinceStartup;
+        if(now-painted<1.0/30) return;
+        clock=Math.Min(End,clock+(now-stamp)*Rates[rateIndex]);
+        stamp=painted=now;
+        UpdateChase();
+        if(clock>=End)
+        {
+            running=false;
+            Debug.Log($"SPUAS fleet | Playback reached {clock:0.#} s | {RateLabels[rateIndex]}");
+        }
+        Repaint();
+        SceneView.RepaintAll();
+    }
+    void FleetControls()
+    {
+        EditorGUILayout.LabelField("Two-drone replay   /   Luxembourg",EditorStyles.boldLabel);
+        if(GUILayout.Button("Return to single recording"))
+        {
+            if(chase && Ready) FrameFleet();
+            running=false; vehicles=null; SceneView.RepaintAll(); return;
+        }
+        if(!Ready) { EditorGUILayout.HelpBox("Activate the Luxembourg import scene in Edit mode.",MessageType.Info); return; }
+        using(new EditorGUILayout.HorizontalScope())
+        {
+            if(GUILayout.Button(running?"Pause":"Play both"))
+            {
+                if(clock>=End) clock=0;
+                stamp=EditorApplication.timeSinceStartup;
+                running=!running;
+            }
+            if(GUILayout.Button("Reset")) { running=false; clock=0; UpdateChase(); SceneView.RepaintAll(); }
+            if(GUILayout.Button("Frame both")) FrameFleet();
+        }
+        rateIndex=EditorGUILayout.Popup("Speed",rateIndex,RateLabels);
+        EditorGUI.BeginChangeCheck();
+        float next=EditorGUILayout.Slider("Time (s)",(float)clock,0,(float)End);
+        if(EditorGUI.EndChangeCheck()) { clock=next; running=false; UpdateChase(); SceneView.RepaintAll(); }
+        int chosen=GUILayout.Toolbar(focus,new[]{"UAV 01  /  Cyan","UAV 02  /  Amber"});
+        if(chosen!=focus) { focus=chosen; UpdateChase(); SceneView.RepaintAll(); }
+        CameraControls();
+        foreach(var v in vehicles)
+        {
+            int i=v.At(clock);
+            if(i<0) { EditorGUILayout.LabelField(v.recordingSource+"   Outside recording"); continue; }
+            var s=v.samples[i];
+            string state=!s.fixedGps?"GPS gap":i+1<v.samples.Length && !v.samples[i+1].fixedGps && clock>s.time?"Last fix held":"GPS fix";
+            EditorGUILayout.LabelField($"{v.recordingSource}   {state}   •   {s.altitude:0.#} m AGL   •   {s.battery:0.#}%");
+        }
+        var active=vehicles[focus];
+        int k=active.At(clock);
+        if(k>=0)
+        {
+            var s=active.samples[k];
+            EditorGUILayout.LabelField($"{active.recordingSource}   /   Last sample at {s.time:0.#} s",EditorStyles.boldLabel);
+            EditorGUILayout.LabelField(s.fixedGps?$"{s.latitude:F6}, {s.longitude:F6}":"Position unavailable");
+            EditorGUILayout.LabelField($"Recorded distance   {s.distance:F1} m");
+        }
+        EditorGUILayout.HelpBox("UAV 02 is synthetic. Models interpolate between consecutive fixes. Telemetry shows the latest sample.",MessageType.Info);
+    }
+    void DrawFleet()
+    {
+        if(!Ready || Event.current.type!=EventType.Repaint) return;
+        for(int j=0;j<2;j++)
+        {
+            var v=vehicles[j];
+            using(new Handles.DrawingScope(j==0?Color.cyan:new Color(1f,.68f,.15f)))
+            {
+                for(int i=1;i<v.samples.Length;i++)
+                    if(v.anchors[i-1].HasValue && v.anchors[i].HasValue)
+                        Handles.DrawAAPolyLine(j==focus?4f:2f,v.Point(i-1),v.Point(i));
+                var p=v.Position(clock);
+                if(!p.HasValue) continue;
+                bool close=chase && SceneView.currentDrawingSceneView==chase;
+                float size=close?1f:Mathf.Max(1f,HandleUtility.GetHandleSize(p.Value)*(j==focus?.31f:.23f));
+                Quad(p.Value,v.Course(clock),size,Handles.color,clock);
+                Handles.Label(p.Value+Vector3.up*size*.7f,"    "+v.recordingSource);
+            }
+        }
+    }
+
+    SceneView chase;
+    string checkResult;
+    bool checkOk;
+    float zoom=8f;
+    Quaternion Course(double t)
+    {
+        int i=At(t);
+        if(i<0 || !anchors[i].HasValue) return Quaternion.identity;
+        int a=i,b=i;
+        if(i+1<anchors.Length && anchors[i+1].HasValue) b++;
+        else if(i>0 && anchors[i-1].HasValue) a--;
+        var d=Point(b)-Point(a);
+        d.y=0;
+        return d.sqrMagnitude<.001f ? Quaternion.identity : Quaternion.LookRotation(d);
+    }
+    void UpdateChase()
+    {
+        if(!chase || !Ready) return;
+        var v=vehicles[focus];
+        var p=v.Position(clock);
+        if(!p.HasValue) return;
+        chase.orthographic=false;
+        chase.LookAtDirect(p.Value,v.Course(clock)*Quaternion.Euler(24,24,0),zoom);
+        chase.Repaint();
+    }
+    void VerifyTracks()
+    {
+        var a=vehicles[0];
+        var b=vehicles[1];
+        checkOk=false;
+        checkResult="Unexpected demo duration";
+        if(End==300)
+        {
+            for(int t=0;t<=300;t++)
+            {
+                var p=a.Position(t);
+                var q=b.Position(t);
+                bool visible=t<180 || t>=240;
+                if(p.HasValue!=visible || !q.HasValue ||
+                    (t>0 && (q.Value-b.Position(t-1).Value).sqrMagnitude<.001f) ||
+                    (t>120 && t<180 && (p.Value-a.Position(120).Value).sqrMagnitude>.001f))
+                {
+                    checkResult=$"Track check failed at {t} s";
+                    Debug.LogWarning("SPUAS fleet | "+checkResult);
+                    return;
+                }
+            }
+            checkOk=true;
+            checkResult="PASS   301 timestamps • UAV 01 gap 180–240 s • UAV 02 continuous";
+        }
+        Debug.Log("SPUAS fleet | "+checkResult);
+    }
+    void CameraControls()
+    {
+        bool follow=chase!=null;
+        if(GUILayout.Button(follow?"Stop following and frame both":"Follow selected UAV"))
+        {
+            if(follow) FrameFleet();
+            else
+            {
+                chase=SceneView.lastActiveSceneView ?? EditorWindow.GetWindow<SceneView>();
+                UpdateChase();
+            }
+        }
+        if(chase)
+        {
+            EditorGUI.BeginChangeCheck();
+            zoom=EditorGUILayout.Slider("View size",zoom,3f,40f);
+            if(EditorGUI.EndChangeCheck()) UpdateChase();
+            if(!vehicles[focus].Position(clock).HasValue)
+                EditorGUILayout.HelpBox("GPS unavailable. Camera holds until the next fix.",MessageType.Warning);
+        }
+        EditorGUILayout.HelpBox(checkResult,checkOk?MessageType.Info:MessageType.Warning);
+    }
+    // The model is enlarged for readability in the map overview.
+    static void Quad(Vector3 point,Quaternion yaw,float scale,Color tint,double seconds)
+    {
+        Color carbon=new Color(.13f,.18f,.23f);
+        using(new Handles.DrawingScope(tint,Matrix4x4.TRS(point,yaw,Vector3.one*scale)))
+        {
+            void Body(Vector3 p,Vector3 dimensions,Color c)
+            {
+                using(new Handles.DrawingScope(c,Handles.matrix*Matrix4x4.TRS(p,Quaternion.identity,dimensions)))
+                    Handles.CubeHandleCap(0,Vector3.zero,Quaternion.identity,1,EventType.Repaint);
+            }
+            for(int x=-1;x<=1;x+=2)
+            for(int z=-1;z<=1;z+=2)
+            {
+                Vector3 hub=new Vector3(.68f*x,.04f,.62f*z);
+                var mid=hub*.5f;
+                using(new Handles.DrawingScope(carbon,Handles.matrix*Matrix4x4.TRS(mid,Quaternion.LookRotation(hub),new Vector3(.1f,.085f,hub.magnitude))))
+                    Handles.CubeHandleCap(0,Vector3.zero,Quaternion.identity,1,EventType.Repaint);
+                Body(hub,new Vector3(.17f,.18f,.17f),z>0?tint:carbon);
+                var rotor=hub+Vector3.up*.12f;
+                using(new Handles.DrawingScope(new Color(tint.r,tint.g,tint.b,.19f)))
+                    Handles.DrawSolidDisc(rotor,Vector3.up,.41f);
+                Handles.DrawWireDisc(rotor,Vector3.up,.41f);
+                float phase=(float)(seconds*95%360)*x*z+45*x;
+                using(new Handles.DrawingScope(Color.white,Handles.matrix*Matrix4x4.TRS(rotor,Quaternion.Euler(0,phase,0),new Vector3(.79f,.025f,.055f))))
+                    Handles.CubeHandleCap(0,Vector3.zero,Quaternion.identity,1,EventType.Repaint);
+            }
+            Body(Vector3.zero,new Vector3(.44f,.28f,.87f),carbon);
+            Body(new Vector3(0,.16f,0),new Vector3(.4f,.11f,.7f),tint);
+            Body(new Vector3(0,.01f,.45f),new Vector3(.28f,.09f,.04f),Color.white);
+            for(int side=-1;side<=1;side+=2)
+            {
+                Body(new Vector3(side*.21f,-.21f,0),new Vector3(.045f,.25f,.08f),carbon);
+                Body(new Vector3(side*.21f,-.33f,0),new Vector3(.055f,.05f,.62f),carbon);
             }
         }
     }

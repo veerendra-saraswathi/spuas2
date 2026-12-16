@@ -1,0 +1,4 @@
+SPUAS P4g | LOD PASS | mask 15 | changes 6 | final full-grid clearance 183.967 m
+SPUAS P4g | Stream PASS | 1476/1476 | AGL 189.105 m | up 6.829 m/s
+SPUAS P4h | PASS | 1476/1476 samples | 11131 three-camera frames | 376.9 FPS | 1920x1080 | map clearance 183.967 m
+SPUAS P4i | PASS | 5904/5904 samples | 8026 five-camera frames | 271.7 FPS | 1920x1080 | startup 0.40 s | peak worker RSS sum 102.1 MiB | max lead 2 samples

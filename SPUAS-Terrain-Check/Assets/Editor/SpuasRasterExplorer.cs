@@ -6,6 +6,33 @@ using UnityEngine;
 
 public sealed class SpuasRasterExplorer : EditorWindow
 {
+    [MenuItem("Tools/SPUAS/Raster explorer")]
+    static void Open() => GetWindow<SpuasRasterExplorer>("Raster explorer").minSize=new Vector2(350,440);
+    SpuasMapPanel panel;
+    void OnEnable() => panel=new SpuasMapPanel(Repaint);
+    void OnDisable() { panel?.Dispose(); panel=null; }
+    void OnGUI() => panel?.Panel(position.height);
+}
+
+internal sealed class SpuasMapPanel
+{
+    readonly Action Repaint;
+    float panelHeight;
+    internal SpuasMapPanel(Action refresh) { Repaint=refresh; }
+    bool initialized;
+    internal void LoadLocal(string image)
+    {
+        initialized=true;
+        DefaultGrid();
+        if(grid==null || !sample || !string.IsNullOrEmpty(notice))
+            throw new InvalidOperationException(notice ?? "Luxembourg grid unavailable");
+        if(File.Exists(image)) ImportLayer(image);
+        else Demo();
+        if(!overlay) throw new InvalidOperationException(notice ?? "Overlay unavailable");
+        threeD=true;
+        comparison=0; opacity=70;
+    }
+
     static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
     sealed class Grid
     {
@@ -90,7 +117,7 @@ public sealed class SpuasRasterExplorer : EditorWindow
     {
         verified=null;
         if(upperMaterial) upperMaterial.mainTexture=null;
-        if(overlay) DestroyImmediate(overlay);
+        if(overlay) UnityEngine.Object.DestroyImmediate(overlay);
         overlay=null; showLayer=false; layerName=null; lastRelief=-1;
     }
     void SetLayer(Texture2D next,string name)
@@ -124,7 +151,10 @@ public sealed class SpuasRasterExplorer : EditorWindow
     void ImportLayer()
     {
         string path=EditorUtility.OpenFilePanel("North-up PNG matching the current WGS84 grid","","png");
-        if(string.IsNullOrEmpty(path)) return;
+        if(!string.IsNullOrEmpty(path)) ImportLayer(path);
+    }
+    void ImportLayer(string path)
+    {
         Texture2D next=null;
         try
         {
@@ -147,7 +177,7 @@ public sealed class SpuasRasterExplorer : EditorWindow
                     pixels[p]=new Color32(22,32,46,255);
                 else if(pixels[p].a!=255) throw new FormatException("Use opaque pixels over valid terrain.");
             }
-            DestroyImmediate(next);
+            UnityEngine.Object.DestroyImmediate(next);
             next=new Texture2D(w,h,TextureFormat.RGBA32,false){hideFlags=HideFlags.HideAndDontSave};
             next.SetPixels32(pixels); next.Apply(false);
             next.wrapMode=TextureWrapMode.Clamp; next.filterMode=FilterMode.Point;
@@ -155,7 +185,7 @@ public sealed class SpuasRasterExplorer : EditorWindow
             next=null;
         }
         catch(Exception ex){notice=ex.Message;}
-        finally {if(next) DestroyImmediate(next);}
+        finally {if(next) UnityEngine.Object.DestroyImmediate(next);}
     }
     int comparison, opacity=65, divider=50;
     string verified;
@@ -189,7 +219,7 @@ public sealed class SpuasRasterExplorer : EditorWindow
             verified="FAIL • "+ex.Message;
             Debug.LogWarning("SPUAS PNG memory check | "+verified);
         }
-        finally { if(decoded) DestroyImmediate(decoded); }
+        finally { if(decoded) UnityEngine.Object.DestroyImmediate(decoded); }
     }
 
     void Compare(Rect r,Texture lower,Texture upper)
@@ -261,25 +291,18 @@ public sealed class SpuasRasterExplorer : EditorWindow
     bool sample;
     Vector2 scroll;
 
-    [MenuItem("Tools/SPUAS/Raster explorer")]
-    static void Open()
-    {
-        var w=GetWindow<SpuasRasterExplorer>("Raster explorer");
-        w.minSize=new Vector2(350,440);
-        if(w.grid==null) w.DefaultGrid();
-    }
     void DefaultGrid() => Load(Path.Combine(Application.dataPath,"Editor","Luxembourg.asc.txt"),true);
-    void OnDisable()
+    internal void Dispose()
     {
         ClearLayer();
         upperPreview?.Cleanup(); upperPreview=null;
-        if(upperSurface) DestroyImmediate(upperSurface);
-        if(upperMaterial) DestroyImmediate(upperMaterial);
+        if(upperSurface) UnityEngine.Object.DestroyImmediate(upperSurface);
+        if(upperMaterial) UnityEngine.Object.DestroyImmediate(upperMaterial);
         preview?.Cleanup(); preview=null;
-        if(surface) DestroyImmediate(surface);
-        if(material) DestroyImmediate(material);
-        if(palette) DestroyImmediate(palette);
-        if(map) DestroyImmediate(map);
+        if(surface) UnityEngine.Object.DestroyImmediate(surface);
+        if(material) UnityEngine.Object.DestroyImmediate(material);
+        if(palette) UnityEngine.Object.DestroyImmediate(palette);
+        if(map) UnityEngine.Object.DestroyImmediate(map);
         grid=null; built=null;
     }
     static Color Shade(float t)
@@ -303,7 +326,7 @@ public sealed class SpuasRasterExplorer : EditorWindow
             var tex=new Texture2D(next.width,next.height,TextureFormat.RGBA32,false)
                 {filterMode=FilterMode.Point,hideFlags=HideFlags.HideAndDontSave};
             tex.SetPixels32(pixels); tex.Apply(false,true);
-            if(map) DestroyImmediate(map);
+            if(map) UnityEngine.Object.DestroyImmediate(map);
             ClearLayer();
             map=tex; grid=next; sample=demo; fileName=Path.GetFileName(path);
             query=demo?"Central":grid.Centre(Array.FindIndex(grid.values,v=>!double.IsNaN(v)));
@@ -402,10 +425,10 @@ public sealed class SpuasRasterExplorer : EditorWindow
                 Mathf.Clamp01(Vector3.Dot(normals[i],light)));
         surface.uv=uv;
         surface.RecalculateBounds();
-        if(upperSurface) DestroyImmediate(upperSurface);
+        if(upperSurface) UnityEngine.Object.DestroyImmediate(upperSurface);
         if(ActiveLayer)
         {
-            upperSurface=Instantiate(surface);
+            upperSurface=UnityEngine.Object.Instantiate(surface);
             upperSurface.hideFlags=HideFlags.HideAndDontSave;
             for(int i=0;i<cells.Length;i++)
                 uv[i]=new Vector2(U(cells[i],w),V(cells[i],w,grid.height));
@@ -462,7 +485,7 @@ public sealed class SpuasRasterExplorer : EditorWindow
     {
         relief=EditorGUILayout.Slider("Vertical scale (×)",relief,1,40);
         if(GUILayout.Button("Reset view")) { yaw=-28; pitch=42; relief=16; }
-        Rect r=GUILayoutUtility.GetRect(1,Mathf.Clamp(position.height-430,220,720),GUILayout.ExpandWidth(true));
+        Rect r=GUILayoutUtility.GetRect(1,Mathf.Clamp(panelHeight-430,220,720),GUILayout.ExpandWidth(true));
         EditorGUIUtility.AddCursorRect(r,MouseCursor.Orbit);
         int id=GUIUtility.GetControlID(FocusType.Passive,r);
         Event e=Event.current;
@@ -550,8 +573,10 @@ public sealed class SpuasRasterExplorer : EditorWindow
         finally { image=renderer.EndPreview(); }
         return image;
     }
-    void OnGUI()
+    internal void Panel(float height)
     {
+        panelHeight=height;
+        if(!initialized){ initialized=true; DefaultGrid(); }
         using var panel=new EditorGUILayout.ScrollViewScope(scroll);
         scroll=panel.scrollPosition;
         using(new EditorGUILayout.HorizontalScope())
@@ -586,7 +611,7 @@ public sealed class SpuasRasterExplorer : EditorWindow
         else
         {
             float ratio=(float)grid.width/grid.height;
-            float size=Mathf.Clamp(position.height-355,210,850);
+            float size=Mathf.Clamp(panelHeight-355,210,850);
             Rect band=GUILayoutUtility.GetRect(1,size,GUILayout.ExpandWidth(true));
             float width=Mathf.Min(band.width,size*ratio);
             Rect r=new Rect(band.center.x-width/2,band.center.y-width/ratio/2,width,width/ratio);
