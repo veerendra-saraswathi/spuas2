@@ -3,8 +3,17 @@ import html
 import sys
 from pathlib import Path
 
-source = Path(sys.argv[1])
-output = Path(sys.argv[2])
+import argparse
+
+parser = argparse.ArgumentParser()
+parser.add_argument("source", type=Path)
+parser.add_argument("output", type=Path)
+parser.add_argument("resource", type=Path, nargs="?")
+parser.add_argument("--sessions", type=Path)
+args = parser.parse_args()
+
+source = args.source
+output = args.output
 
 with source.open(newline="") as f:
     records = list(csv.DictReader(f))
@@ -84,13 +93,13 @@ page = page.replace("ROWS", "".join(rows))
 
 
 # Optional resource session report
-if len(sys.argv) > 3:
+if args.resource:
     import json
     from resource_summary import summarize
 
     samples = [
         json.loads(line)
-        for line in Path(sys.argv[3]).read_text().splitlines()
+        for line in args.resource.read_text().splitlines()
         if line.strip()
     ]
 
@@ -133,6 +142,47 @@ if len(sys.argv) > 3:
         <th>Elapsed time</th><th>CPU</th><th>Memory</th>
       </tr></thead>
       <tbody>{"".join(resource_rows)}</tbody>
+    </table>
+    """
+
+    page = page.replace("</body>", section + "</body>")
+
+
+# Session registry integration
+if args.sessions:
+    import json
+
+    index = json.loads(args.sessions.read_text())
+    session_rows = []
+
+    for session in index["sessions"]:
+        status = esc(session["status"])
+        session_id = esc(session.get("session_id", "-"))
+        commit = esc(session.get("commit", "-")[:12])
+        created = esc(session.get("created_utc", "-"))
+        verified = esc(session.get("verified", 0))
+        total = esc(session.get("artifacts", 0))
+
+        session_rows.append(f"""
+        <tr>
+          <td>{session_id}</td>
+          <td>{created}</td>
+          <td>{commit}</td>
+          <td>{verified}/{total}</td>
+          <td>{status}</td>
+        </tr>
+        """)
+
+    section = f"""
+    <h2>Session registry</h2>
+    <p>Sessions: {index["total_sessions"]} |
+    Verified: {index["verified_sessions"]}</p>
+    <table>
+    <thead><tr>
+      <th>Session ID</th><th>Created UTC</th>
+      <th>Git version</th><th>Evidence</th><th>Status</th>
+    </tr></thead>
+    <tbody>{"".join(session_rows)}</tbody>
     </table>
     """
 
