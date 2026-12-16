@@ -10,6 +10,7 @@ parser.add_argument("source", type=Path)
 parser.add_argument("output", type=Path)
 parser.add_argument("resource", type=Path, nargs="?")
 parser.add_argument("--sessions", type=Path)
+parser.add_argument("--comparison", type=Path)
 args = parser.parse_args()
 
 source = args.source
@@ -183,6 +184,47 @@ if args.sessions:
       <th>Git version</th><th>Evidence</th><th>Status</th>
     </tr></thead>
     <tbody>{"".join(session_rows)}</tbody>
+    </table>
+    """
+
+    page = page.replace("</body>", section + "</body>")
+
+
+# Benchmark comparison integration
+if args.comparison:
+    import json
+
+    report = json.loads(args.comparison.read_text())
+    comparison_rows = []
+
+    for r in report["comparisons"]:
+        before = r.get("baseline_fps", "-")
+        after = r.get("candidate_fps", "-")
+        change = r.get("change_percent")
+
+        change_text = (
+            f"{change:+.2f}%" if change is not None else "N/A"
+        )
+
+        comparison_rows.append(f"""
+        <tr>
+          <td>{esc(r["milestone"])}</td>
+          <td>{esc(r["resolution"])}</td>
+          <td>{esc(before)}</td>
+          <td>{esc(after)}</td>
+          <td>{esc(change_text)}</td>
+        </tr>
+        """)
+
+    section = f"""
+    <h2>Benchmark comparison</h2>
+    <p>Recorded software rendering measurements</p>
+    <table>
+    <thead><tr>
+      <th>Milestone</th><th>Resolution</th>
+      <th>Baseline FPS</th><th>Candidate FPS</th><th>Change</th>
+    </tr></thead>
+    <tbody>{"".join(comparison_rows)}</tbody>
     </table>
     """
 
