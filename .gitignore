@@ -22,3 +22,7 @@ terrain-check-request.json
 /spuas-replay/inspection-replay*.html
 
 .venv-jsb/
+
+/SPUAS-Terrain-Check/Assets/LuxembourgGLO30.xyz
+
+/SPUAS-Terrain-Check/Assets/LuxembourgGLO30.xyz.meta
