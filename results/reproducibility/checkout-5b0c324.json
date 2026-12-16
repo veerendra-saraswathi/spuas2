@@ -1,0 +1,34 @@
+{
+  "commit": "5b0c3241e9dc4c642e1a1d7439d1fc030b1fa62a",
+  "python": "3.13.0",
+  "tracked_changes": false,
+  "unity_runtime": "not tested",
+  "dependencies": "existing Python interpreter",
+  "assets": [
+    {
+      "path": "imagery/Luxembourg/Luxembourg-Terra-2022-07-19.png",
+      "origin": "local copy",
+      "sha256": "1af59cfc658bb97b9cefce97bf25f51e16dd3ed51236143d4cb0cecdb6fe8ca0",
+      "bytes": 381421,
+      "status": "PASS"
+    },
+    {
+      "path": "SPUAS-Terrain-Check/Assets/LuxembourgGLO30.xyz",
+      "origin": "local copy",
+      "sha256": "1f002706aa5bee16a3d9f3478b78d98034e2f9abd19a9a1a6b184ebc1b4da43b",
+      "bytes": 2090916,
+      "status": "PASS"
+    },
+    {
+      "path": "SPUAS-Terrain-Check/Assets/LuxembourgGLO30.xyz.meta",
+      "origin": "local copy",
+      "sha256": "7b406fad0615e2362a1d662b92afbefb0e784037478b29eabf620455c8b0d2df",
+      "bytes": 155,
+      "status": "PASS"
+    }
+  ],
+  "missing_tracked_files": [],
+  "tests_run": 32,
+  "tests_exit": 0,
+  "checkout_check": "PASS"
+}
