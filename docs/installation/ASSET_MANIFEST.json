@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "project": "SPUAS2",
+  "reference_commit": "5b0c3241e9dc4c642e1a1d7439d1fc030b1fa62a",
+  "assets": [
+    {
+      "path": "imagery/Luxembourg/Luxembourg-Terra-2022-07-19.png",
+      "sha256": "1af59cfc658bb97b9cefce97bf25f51e16dd3ed51236143d4cb0cecdb6fe8ca0",
+      "size_bytes": 381421,
+      "distribution": "external",
+      "provenance": "pending verification",
+      "redistribution": "pending verification"
+    },
+    {
+      "path": "SPUAS-Terrain-Check/Assets/LuxembourgGLO30.xyz",
+      "sha256": "1f002706aa5bee16a3d9f3478b78d98034e2f9abd19a9a1a6b184ebc1b4da43b",
+      "size_bytes": 2090916,
+      "distribution": "external",
+      "provenance": "pending verification",
+      "redistribution": "pending verification"
+    },
+    {
+      "path": "SPUAS-Terrain-Check/Assets/LuxembourgGLO30.xyz.meta",
+      "sha256": "7b406fad0615e2362a1d662b92afbefb0e784037478b29eabf620455c8b0d2df",
+      "size_bytes": 155,
+      "distribution": "external",
+      "provenance": "pending verification",
+      "redistribution": "pending verification"
+    }
+  ]
+}
