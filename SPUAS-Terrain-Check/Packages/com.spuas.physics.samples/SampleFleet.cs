@@ -35,6 +35,17 @@ namespace Spuas.PhysicsSamples
             }
         }
 
+        public void Initialize(int index,Vector3 position,float percent)
+        {
+            if(Steps!=0) throw new InvalidOperationException("Reset before changing initial conditions.");
+            if(!(percent>=0 && percent<=100) || !float.IsFinite(position.LengthSquared()))
+                throw new ArgumentException("Invalid initial conditions");
+            var state=readings[index].Next;
+            state.PositionM=position;
+            state.EnergyWh=CapacityWh*(percent/100f);
+            readings[index]=new Result { Next=state,AltitudeM=position.Y };
+        }
+
         public void Step()
         {
             for (int i = 0; i < Count; i++)

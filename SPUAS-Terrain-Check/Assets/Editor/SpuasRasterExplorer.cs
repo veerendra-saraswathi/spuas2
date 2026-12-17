@@ -34,7 +34,7 @@ internal sealed class SpuasMapPanel
     }
 
     static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
-    sealed class Grid
+    internal sealed class Grid
     {
         public int width,height,count;
         public double west,south,step,min=double.PositiveInfinity,max=double.NegativeInfinity;

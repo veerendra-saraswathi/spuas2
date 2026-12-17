@@ -144,3 +144,7 @@ Both exports matched the prior 5,904-row digest. The render window begins on rec
 ### 18 December 2026 · §4.5-B mission import preview
 
 Partial. The Unity 6.7 Editor opened a [four-waypoint WPL 110 fixture](../examples/preview-mission.txt). Selecting row 2 highlighted the matching point at 30 m relative to home. The [supported subset](../MISSION_IMPORT.md) includes command 16 and frames 0, 3 and 10. Sixteen new C# checks cover valid and rejected input. The full run passed 63 C# checks and 34 Python tests. The preview remains separate from simulation execution. A representative external Mission Planner export has not been verified.
+
+### 18 December 2026 · §4.4-A scenario builder
+
+Partial. In Unity 6.7 on Mac, four vehicles were placed on the bundled elevation grid. Save and reload preserved D4 at 35 m above a 317 m cell and 75% charge. One 20 ms sample step displayed 352.00 m and 7.4997 Wh. The [builder guide](../SCENARIO_BUILDER.md) links the tested layout. The suite passed 79 C# checks and 34 Python tests. Map placement and sample physics were exercised. Dragging a separate terrain file and driving the 3D scene from the layout remain unverified.

@@ -1,0 +1,169 @@
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using UnityEngine;
+using UnityEditor;
+using Spuas.Scenarios;
+using Spuas.PhysicsSamples;
+using Grid=SpuasMapPanel.Grid;
+using Vec=System.Numerics.Vector3;
+
+public sealed class SpuasScenarioWindow : EditorWindow
+{
+    Grid grid;
+    Texture2D map;
+    Layout layout;
+    SampleFleet preview;
+    int selected=-1;
+    string source, error, saved;
+    bool dirty, running;
+    double last, accumulator;
+    static string Demo => Path.Combine(Application.dataPath,"Editor","Luxembourg.asc.txt");
+    static string Folder => Path.GetFullPath(Path.Combine(Application.dataPath,"../../scenarios"));
+
+    [MenuItem("Tools/SPUAS/Scenario builder")]
+    static void Open(){
+        var w=GetWindow<SpuasScenarioWindow>("Scenario builder");
+        w.minSize=new Vector2(740,510);
+        w.Show();
+    }
+    void OnEnable(){Try(()=>Terrain(Demo));}
+    void OnDisable(){if(map)DestroyImmediate(map);running=false;}
+    void Try(Action action){
+        try{error=null;action();}
+        catch(Exception ex) when(ex is IOException || ex is FormatException || ex is ArgumentException || ex is UnauthorizedAccessException)
+        {error=ex.Message;}
+    }
+    bool ReplaceOK()=>!dirty || EditorUtility.DisplayDialog("Unsaved layout","Discard changes to this layout?","Discard","Cancel");
+    void Terrain(string path){
+        if(string.IsNullOrEmpty(path)||!ReplaceOK())return;
+        var g=Grid.Read(path);
+        using var sha=SHA256.Create();
+        string stamp=BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(path))).Replace("-","");
+        var pixels=new Color32[g.values.Length];
+        for(int i=0;i<pixels.Length;i++){
+            float t=(float)((g.values[i]-g.min)/Math.Max(1,g.max-g.min));
+            pixels[(g.height-1-i/g.width)*g.width+i%g.width]=double.IsNaN(g.values[i])?
+                new Color(.045f,.09f,.14f):Color.Lerp(new Color(.05f,.30f,.34f),new Color(.8f,.87f,.56f),t);
+        }
+        if(map)DestroyImmediate(map);
+        map=new Texture2D(g.width,g.height,TextureFormat.RGBA32,false){filterMode=FilterMode.Point};
+        map.SetPixels32(pixels);map.Apply(false,true);
+        grid=g;source=Path.GetFileName(path);
+        layout=new Layout(stamp,g.values);saved=null;selected=-1;Changed(false);
+    }
+    void Changed(bool modified=true){dirty=modified;preview=null;running=false;accumulator=0;Repaint();}
+    void Save(){
+        Directory.CreateDirectory(Folder);
+        string dest=Path.Combine(Folder,"layout-"+Guid.NewGuid().ToString("N")+".csv");
+        File.WriteAllText(dest,layout.Encode());
+        if(layout.Decode(File.ReadAllText(dest)).Encode()!=layout.Encode())throw new IOException("Save verification failed");
+        saved=dest;dirty=false;
+        Debug.Log("SPUAS scenario | saved and verified | "+dest);
+    }
+    void Load(string file){
+        if(string.IsNullOrEmpty(file)||!ReplaceOK())return;
+        if(new FileInfo(file).Length>65536)throw new FormatException("Scenario exceeds 64 KiB.");
+        var next=layout.Decode(File.ReadAllText(file));
+        layout=next;saved=file;selected=layout.Count-1;Changed(false);
+        Debug.Log($"SPUAS scenario | reloaded {layout.Count} objects | {file}");
+    }
+    Vec Ground(int cell){
+        double metres=grid.step*111195;
+        double lat=grid.south+grid.height*grid.step/2;
+        return new Vec((float)((cell%grid.width+.5-grid.width*.5)*metres*Math.Cos(lat*Math.PI/180)),
+            (float)grid.values[cell],(float)((grid.height*.5-cell/grid.width-.5)*metres));
+    }
+    void Update(){
+        if(!running)return;
+        double now=EditorApplication.timeSinceStartup;
+        accumulator+=Math.Min(.25,now-last);last=now;
+        while(accumulator>=SampleFleet.StepSeconds){preview.Step();accumulator-=SampleFleet.StepSeconds;}
+        Repaint();
+    }
+    void OnGUI(){
+        using(new EditorGUILayout.HorizontalScope(EditorStyles.toolbar)){
+            if(GUILayout.Button("Terrain…",EditorStyles.toolbarButton))Try(()=>Terrain(EditorUtility.OpenFilePanel("ASCII grid","","")));
+            if(GUILayout.Button("Luxembourg",EditorStyles.toolbarButton))Try(()=>Terrain(Demo));
+            if(layout!=null){
+                if(GUILayout.Button("Save copy",EditorStyles.toolbarButton))Try(Save);
+                if(GUILayout.Button("Open…",EditorStyles.toolbarButton))Try(()=>Load(EditorUtility.OpenFilePanel("Open layout",Folder,"csv")));
+                using(new EditorGUI.DisabledScope(saved==null))
+                    if(GUILayout.Button("Reload",EditorStyles.toolbarButton))Try(()=>Load(saved));
+            }
+            GUILayout.FlexibleSpace();
+            GUILayout.Label(dirty?"Unsaved":saved==null?"New layout":"Saved",EditorStyles.miniLabel);
+        }
+        if(error!=null)EditorGUILayout.HelpBox(error,MessageType.Warning);
+        if(layout==null)return;
+        GUILayout.Label($"{source}   /   {grid.width} × {grid.height}   /   North up",EditorStyles.boldLabel);
+        using(new EditorGUILayout.HorizontalScope()){
+            float side=Mathf.Min(position.width-275,position.height-115);
+            var area=GUILayoutUtility.GetRect(side,side,GUILayout.Width(side),GUILayout.Height(side));
+            DrawMap(area);
+            using(new EditorGUILayout.VerticalScope(GUILayout.Width(250))){
+                GUILayout.Label($"Vehicles   /   {layout.Count}",EditorStyles.boldLabel);
+                GUILayout.Label("Click terrain to add. Click a marker to select. Shift-click to move the selection. Drop an ASCII grid to change terrain.",EditorStyles.wordWrappedLabel);
+                if(selected>=0)Inspector();
+            }
+        }
+        if(saved!=null && GUILayout.Button("Show saved layout in Finder"))EditorUtility.RevealInFinder(saved);
+    }
+    void Inspector(){
+        var e=layout[selected];
+        GUILayout.Space(8);
+        GUILayout.Label($"D{selected+1}   /   {grid.Centre(e.Cell)}",EditorStyles.boldLabel);
+        GUILayout.Label($"Ground   {grid.values[e.Cell]:F1} m");
+        float h=EditorGUILayout.Slider("Height above cell (m)",e.Height,0,1000);
+        float b=EditorGUILayout.Slider("Charge (%)",e.Percent,0,100);
+        if(h!=e.Height||b!=e.Percent){layout.Put(selected,new Layout.Entry(e.Cell,h,b));Changed();}
+        if(GUILayout.Button("Remove selected")){
+            layout.Remove(selected);selected=Math.Min(selected,layout.Count-1);Changed();return;
+        }
+        GUILayout.Space(10);
+        GUILayout.Label("Sample physics",EditorStyles.boldLabel);
+        using(new EditorGUILayout.HorizontalScope()){
+            if(GUILayout.Button(running?"Pause":"Start")){
+                preview??=layout.Preview(Ground);last=EditorApplication.timeSinceStartup;running=!running;
+            }
+            using(new EditorGUI.DisabledScope(running))
+                if(GUILayout.Button("Step")){preview??=layout.Preview(Ground);preview.Step();}
+            if(GUILayout.Button("Reset"))Changed(dirty);
+        }
+        if(preview!=null){
+            var r=preview[selected];
+            GUILayout.Label($"{preview.TimeS:F2} s   /   {r.AltitudeM:F2} m elevation");
+            GUILayout.Label($"{r.Next.VelocityMps.Length():F2} m/s   /   {r.Next.EnergyWh:F4} Wh");
+        }
+    }
+    void DrawMap(Rect area){
+        float scale=Mathf.Min(area.width/grid.width,area.height/grid.height);
+        Rect r=new Rect(0,0,grid.width*scale,grid.height*scale){center=area.center};
+        GUI.DrawTexture(r,map);
+        var ev=Event.current;
+        if(area.Contains(ev.mousePosition)&&(ev.type==EventType.DragUpdated||ev.type==EventType.DragPerform)&&DragAndDrop.paths.Length==1){
+            DragAndDrop.visualMode=DragAndDropVisualMode.Copy;
+            if(ev.type==EventType.DragPerform){var path=DragAndDrop.paths[0];DragAndDrop.AcceptDrag();Try(()=>Terrain(path));}
+            ev.Use();return;
+        }
+        for(int i=0;i<layout.Count;i++){
+            int cell=layout[i].Cell;
+            float x=r.x+(cell%grid.width+.5f)*scale,y=r.y+(cell/grid.width+.5f)*scale;
+            EditorGUI.DrawRect(new Rect(x-5,y-5,10,10),i==selected?Color.yellow:Color.cyan);
+            GUI.Label(new Rect(x+6,y-10,45,22),"D"+(i+1),EditorStyles.whiteLabel);
+            if(ev.type==EventType.MouseDown && ev.button==0 && !ev.shift && Mathf.Abs(x-ev.mousePosition.x)<=5 && Mathf.Abs(y-ev.mousePosition.y)<=5){
+                selected=i;error=null;ev.Use();Repaint();
+            }
+        }
+        if(ev.type!=EventType.MouseDown||ev.button!=0||!r.Contains(ev.mousePosition))return;
+        int target=(int)((ev.mousePosition.y-r.y)/scale)*grid.width+(int)((ev.mousePosition.x-r.x)/scale);
+        bool move=ev.shift && selected>=0;
+        Try(()=>{
+            int index=move?selected:layout.Count;
+            var old=move?layout[selected]:new Layout.Entry(target,20,100);
+            layout.Put(index,new Layout.Entry(target,old.Height,old.Percent));
+            selected=index;Changed();
+        });
+        ev.Use();
+    }
+}

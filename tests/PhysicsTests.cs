@@ -109,6 +109,7 @@ class PhysicsTests
             Check(export.Save(temp.FullName)!=dir, "preserve earlier runs");
         } finally { temp.Delete(true); }
         MissionTests.Run(Check);
+        ScenarioTests.Run(Check);
         Console.WriteLine(count + " checks passed");
     }
 }

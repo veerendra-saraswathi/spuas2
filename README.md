@@ -178,3 +178,5 @@ The preview is tied to the 9 × 9 Luxembourg grid. Coordinates outside that mesh
 - **Missing SPUAS menu** — Check the Editor version and the first red error in Console after package import finishes.
 - **Play recording disabled** — Click Reset to return from the last sample to the start.
 - **Track outside the view** — Reopen the import-check scene, reload the CSV and click Frame track.
+
+[Scenario builder and four-vehicle example](docs/SCENARIO_BUILDER.md)
