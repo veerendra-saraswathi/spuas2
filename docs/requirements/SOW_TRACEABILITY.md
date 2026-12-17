@@ -98,3 +98,11 @@ Run `python3 tools/unity_benchmark.py SPUAS-Terrain-Check/Logs/Editor.log --csv 
 ### Section 4.3 and 6 prototype update
 
 [Physics API 1.0.0](../PHYSICS_API.md) adds a configuration and step contract, strict version checks, basic aerodynamic and battery examples and one ideal altitude sensor. The standalone suite passed 17 checks. The assemblies and Editor check compiled separately against Unity references. Unity package resolution and runtime execution remain unverified. The examples are independent of the existing fleet. Broader sensor coverage, integration and model validation remain open.
+
+### 18 December 2026 · Unity 6.7 Editor verification on Intel Mac
+
+Unity Hub opened the separate checkout after the sandboxed batch launch failed to bind the package manager socket. Unity resolved both embedded packages. The Editor log recorded `SPUAS physics 1.0.0 | PASS | 100 steps | 20 m | 9.99 Wh`.
+
+The plug-in fleet preview showed 16 live rows. After pausing and stepping, the clock read 7.08 s at step 354. D1 showed 20.00 m and 9.9291 Wh. D16 showed 26.61 m and 9.7522 Wh. The standalone suite passed 30 checks including 1,500 steps per group size (4, 8, 16). The separate Python suite passed 33 tests.
+
+This partially addresses §§4.2–4.4 and 6. The preview uses independent sample models with fixed inputs. Coordinated flight, integration with the 3D fleet, live plots, broader sensor models and the §5 FPS benchmark remain unverified.

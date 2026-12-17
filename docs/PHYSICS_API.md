@@ -16,3 +16,9 @@ Open the checkout's SPUAS-Terrain-Check project in Unity. After package resoluti
 4. Call Step with the current state, world-frame force (N), torque (N·m), electrical load (W) and positive elapsed seconds. Pass Result.Next to the next step. TimeS starts at zero. Dynamics receives the start time, the altimeter samples the end state and the clock advances only after validation. Use stateless models because internal plug-in mutations cannot be rolled back.
 
 The example uses a point mass with gravity, still-air quadratic drag and semi-implicit Euler integration. It preserves orientation and rejects nonzero torque. Use small time steps and check convergence. The battery integrates supplied power to a zero floor without cutting thrust. Altitude is height above the local origin. This example does not model ground clearance, attitude dynamics, sensor noise or hardware accuracy.
+
+## Fleet preview
+
+In Edit mode, open **Tools → SPUAS → Physics lab → Plug-in fleet preview**. Select 4, 8 or 16 vehicles. Start advances the simulation in 20 ms steps. Pause enables single stepping. Reset or a size change restores the initial 20 m height and 10 Wh per vehicle. The preview limits catch-up after an Editor stall to 250 ms. Use the simulation clock for comparisons.
+
+Each vehicle runs its own sample models. Four vertical force settings repeat across groups and the electrical load increases by 6 W per row from 36 W. D1 should stay at 20 m while D4 climbs. D16 consumes more energy than D1. These are synthetic inputs for testing. The table runs separately from the JSBSim scene and measures no rendering rate.

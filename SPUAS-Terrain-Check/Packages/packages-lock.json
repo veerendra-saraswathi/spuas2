@@ -1,5 +1,19 @@
 {
   "dependencies": {
+    "com.spuas.physics": {
+      "version": "file:com.spuas.physics",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {}
+    },
+    "com.spuas.physics.samples": {
+      "version": "file:com.spuas.physics.samples",
+      "depth": 0,
+      "source": "embedded",
+      "dependencies": {
+        "com.spuas.physics": "1.0.0"
+      }
+    },
     "com.unity.ide.rider": {
       "version": "3.1.0",
       "depth": 0,

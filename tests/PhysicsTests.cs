@@ -53,6 +53,24 @@ class PhysicsTests
         var bad = Create(new Fault { ApiVersion = Simulation.Version });
         Reject<InvalidOperationException>(() => bad.Step(s, c, 1), "invalid sensor");
         Check(bad.TimeS == 0, "failed step preserves clock");
+        Reject<ArgumentOutOfRangeException>(() => new SampleFleet(0), "empty fleet");
+        foreach (int size in new[] { 4, 8, 16 })
+        {
+            var fleet = new SampleFleet(size);
+            for (int step = 0; step < 1500; step++) fleet.Step();
+            Check(fleet.Count == size && fleet.Steps == 1500 && Math.Abs(fleet.TimeS - 30) < 0.00001, $"clock for {size}");
+            Check(fleet[0].AltitudeM == 20 && fleet[3].AltitudeM > 20, $"independent motion for {size}");
+            bool valid = true;
+            for (int i = 0; i < size; i++)
+            {
+                var result = fleet[i];
+                valid &= result.AltitudeM == result.Next.PositionM.Y &&
+                    Math.Abs(result.Next.EnergyWh - (10 - (36 + 6*i)/120.0)) < 0.001;
+            }
+            Check(valid, $"sensor and energy for {size}");
+            fleet = new SampleFleet(size);
+            Check(fleet.TimeS == 0 && fleet[size-1].Next.EnergyWh == 10, $"reset for {size}");
+        }
         Console.WriteLine(count + " checks passed");
     }
 }
