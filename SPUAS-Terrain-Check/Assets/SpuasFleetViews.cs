@@ -6,6 +6,7 @@ using Process=System.Diagnostics.Process;
 // SPUAS P4i. Read-only telemetry from a local JSBSim subprocess.
 using System;
 using UnityEngine;
+using Spuas.PhysicsSamples;
 using UnityEngine.SceneManagement;
 #if UNITY_EDITOR
 using UnityEditor;
@@ -19,6 +20,7 @@ namespace Spuas.Lab
         const int Layer=30;
         const int Count=1476;
         FleetSweep fleet;
+        readonly FleetReadings readings = new FleetReadings(4, new ConstantLoad());
         string status="Starting";
         bool stopped;
         int frame;
@@ -212,6 +214,7 @@ namespace Spuas.Lab
             double y=ground[j]+data[i*8+1];
             clearance[j]=y-grid.Height(x,z);
             Vector3 p=new Vector3((float)x,(float)(y-grid.h[GloGrid.Mid]),(float)z);
+            readings.Set(j, new System.Numerics.Vector3(p.x,p.y,p.z), data[i*8]);
             drones[j].position=p;
             trails[j].positionCount=i+1;
             trails[j].SetPosition(i,p);
@@ -236,6 +239,7 @@ namespace Spuas.Lab
             bool pass=wallSeconds>0 && sets>0 && fleet.Done && fleet.Matched==Count && seen==31;
             for(int j=0;j<4;j++){
                 pass &= fleet.tracks[j].count==Count && fleet.feeds[j].Received==Count;
+                Debug.Log(FormattableString.Invariant($"SPUAS telemetry | D{j+1} | estimated battery {readings.Percent(j):F2}% | nearest displayed {readings.NearestM(j):F2} m"));
                 Debug.Log($"SPUAS P4i | D{j+1} | {fleet.feeds[j].Received} samples | map clearance {clearance[j]:F3} m");
             }
             status=pass?"Complete":"Check Console";
@@ -247,9 +251,7 @@ namespace Spuas.Lab
             frame=sets=seen=0;fps=0;lastFrame=-1;finishing=false;
             status="Starting";stopped=false;
             try{
-                var home=Environment.GetFolderPath(Environment.SpecialFolder.Personal);
                 var python=Path.GetFullPath(Path.Combine(Application.dataPath,"..","..",".venv-jsb","bin","python"));
-                if(!File.Exists(python))python=Path.GetFullPath(Path.Combine(Application.dataPath,"..","..",".venv-jsb","bin","python"));
                 for(int j=0;j<4;j++){
                     drones[j].gameObject.SetActive(false);trails[j].positionCount=0;
                     drones[j].position=Vector3.zero;
@@ -321,7 +323,17 @@ namespace Spuas.Lab
                     caption=fleet.Matched==0?names[i]+"   Waiting":$"{names[i]}   AGL {V(j,1):F1}   Map {clearance[j]:F1} m";
                 }
                 Box(x,t,244,28,ink);Box(x,t,4,28,i==0?mint:colors[i-1]);Txt(x+9,t,caption);
-                if(i!=0 || fleet.Matched==0)continue;
+                if(i>0 && fleet.Matched>0){
+                    int j=i-1;
+                    float speed=Mathf.Sqrt(V(j,2)*V(j,2)+V(j,3)*V(j,3)+V(j,4)*V(j,4));
+                    float bottom=(1-r.y)*h-61;
+                    Box(x,bottom,244,54,ink);
+                    Box(x,bottom,4,54,colors[j]);
+                    Txt(x+9,bottom+1,$"Est. {readings.Percent(j):F2}%   {speed:F1} m/s");
+                    Txt(x+9,bottom+25,$"Nearest (view) {readings.NearestM(j):F1} m");
+                    continue;
+                }
+                if(fleet.Matched==0)continue;
                 for(int j=0;j<4;j++){
                     var p=c.WorldToViewportPoint(drones[j].position);
                     float u=(r.x+p.x*r.width)*w,v=(1-r.y-p.y*r.height)*h;

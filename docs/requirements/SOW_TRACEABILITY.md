@@ -106,3 +106,9 @@ Unity Hub opened the separate checkout after the sandboxed batch launch failed t
 The plug-in fleet preview showed 16 live rows. After pausing and stepping, the clock read 7.08 s at step 354. D1 showed 20.00 m and 9.9291 Wh. D16 showed 26.61 m and 9.7522 Wh. The standalone suite passed 30 checks including 1,500 steps per group size (4, 8, 16). The separate Python suite passed 33 tests.
 
 This partially addresses §§4.2–4.4 and 6. The preview uses independent sample models with fixed inputs. Coordinated flight, integration with the 3D fleet, live plots, broader sensor models and the §5 FPS benchmark remain unverified.
+
+### 18 December 2026 · Four-camera telemetry plus fleet overview
+
+Mac Unity Editor, 1920×1080. The updated P4i run completed 5,904/5,904 samples. Unity reported 1,559 complete five-camera frames over 29.587001482 wall seconds (52.692 FPS calculated, 52.7 displayed). This is below 60 FPS. The functional PASS covers sample and camera completion only. The reference hardware benchmark remains open.
+
+D1–D4 ended at estimated battery levels of 97.00%, 96.50%, 96.00% and 95.50%. Nearest displayed distances were 85.00, 85.00, 85.12 and 85.12 m respectively. The [measurement definitions](../PHYSICS_API.md) cover the fixed loads and display offsets. Numeric readings partially cover §4.4. Live time-series plots remain open.

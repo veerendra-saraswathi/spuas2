@@ -22,3 +22,9 @@ The example uses a point mass with gravity, still-air quadratic drag and semi-im
 In Edit mode, open **Tools → SPUAS → Physics lab → Plug-in fleet preview**. Select 4, 8 or 16 vehicles. Start advances the simulation in 20 ms steps. Pause enables single stepping. Reset or a size change restores the initial 20 m height and 10 Wh per vehicle. The preview limits catch-up after an Editor stall to 250 ms. Use the simulation clock for comparisons.
 
 Each vehicle runs its own sample models. Four vertical force settings repeat across groups and the electrical load increases by 6 W per row from 36 W. D1 should stay at 20 m while D4 climbs. D16 consumes more energy than D1. These are synthetic inputs for testing. The table runs separately from the JSBSim scene and measures no rendering rate.
+
+## JSBSim fleet telemetry
+
+Use **Tools → SPUAS → Physics lab → Fleet views (4 drones)** with the local JSBSim environment and the three external assets in the installation manifest. Each camera shows speed from the magnitude of the JSBSim velocity vector. The estimated battery percentage uses the ConstantLoad plug-in with a 10 Wh initial energy and illustrative loads of 36, 42, 48 and 54 W. It evaluates elapsed simulation time from zero, including the first half-second before the first sample. This value does not control the aircraft.
+
+Nearest (view) measures the shortest 3D distance to another displayed drone, including local offsets and height differences. The four runs use the same stock scenario. These distances do not demonstrate independent coordination or collision avoidance.

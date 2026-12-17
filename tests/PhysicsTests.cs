@@ -71,6 +71,18 @@ class PhysicsTests
             fleet = new SampleFleet(size);
             Check(fleet.TimeS == 0 && fleet[size-1].Next.EnergyWh == 10, $"reset for {size}");
         }
+        var overlay = new FleetReadings(4, new ConstantLoad());
+        overlay.Set(0, Vector3.Zero, 30);
+        overlay.Set(1, new Vector3(3,4,0), 30);
+        overlay.Set(2, Vector3.UnitX * 12, 30);
+        overlay.Set(3, Vector3.UnitX * 13, 30);
+        Check(overlay.NearestM(0) == 5 && overlay.NearestM(3) == 1, "nearest displayed distance in 3D");
+        Check(Math.Abs(overlay.Percent(0)-97) < 0.001 && Math.Abs(overlay.Percent(3)-95.5) < 0.001, "30 s estimated loads");
+        overlay.Set(0, Vector3.Zero, 30);
+        Check(Math.Abs(overlay.Percent(0)-97) < 0.001, "repeated frame");
+        overlay.Set(1, Vector3.Zero, 0);
+        Check(overlay.NearestM(0) == 0 && overlay.Percent(1) == 100, "restart and coincident positions");
+        Reject<ArgumentOutOfRangeException>(() => overlay.Set(0, Vector3.Zero, float.NaN), "bad telemetry clock");
         Console.WriteLine(count + " checks passed");
     }
 }
