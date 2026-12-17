@@ -34,3 +34,11 @@ Nearest (view) measures the shortest 3D distance to another displayed drone, inc
 Fleet view charts D1. Select D1–D4 to show that vehicle's full history and enlarge its camera. New run clears all four histories. The shared 0–30 s axis starts receiving samples at 0.5 s. The plots use fixed ranges for this stock scenario. Values outside the labelled ranges clamp to the chart edge. Read numeric labels for exact values.
 
 The display uses JSBSim altitude above ground and speed, estimated remaining charge and the nearest displayed distance. A nearly horizontal distance trace is expected for these offset copies. The graph texture refreshes after five new samples, on selection changes and at completion. All 1,476 matched samples per vehicle are retained in memory through the end of the run.
+
+### Synchronized export (Python 3.10+ for verification)
+
+Each successful **Fleet views (4 drones)** run writes telemetry.csv and telemetry.json together in a new SPUAS-Terrain-Check/Logs/Telemetry/fleet-… directory. Wait for **Saved** and use the path printed by the SPUAS export Console entry. A partial or stopped run produces no completed export. Logs are local and excluded from Git. Preserve the corresponding Editor.log before the next Editor session if verification will be needed later.
+
+From the repository root run `python3 tools/verify_fleet.py PATH_TO_RUN_FOLDER`. Pass `--log PATH_TO_SAVED_EDITOR_LOG` for an archived run. Python checks the stock 1,476 timestamps and vehicle order, both formats, quaternion norms, velocity magnitudes, charge estimates, nearest displayed distances and local altitude. The log digest covers the in-memory numbers in CSV field order as little-endian binary64, including the vehicle ID. It verifies numeric fidelity, not authenticity or physical accuracy.
+
+The JSON schema is spuas.fleet.v1. Each timestamp in simulation seconds has four rows (vehicle IDs 1–4). Positions in metres are Unity display coordinates including offsets, X east, Y up relative to the map centre elevation and Z north. Quaternion XYZW follows the displayed Unity rotation. Velocity components in m/s come from JSBSim. agl_m is JSBSim height above ground, map_clearance_m uses the displayed terrain, and altimeter_local_m is the ideal plug-in reading relative to the local origin. The battery and separation assumptions above apply.

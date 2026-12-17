@@ -123,3 +123,9 @@ The Mac Editor displayed all four D1 graphs during the stock four-drone run. The
 | Graphs enabled, repeat | 5904/5904 | 1065 | 29.585700811 | 36.0 |
 
 Both rates reconcile with the frame counts. Neither meets 60 FPS. The variation prevents attributing a speedup to the rendering changes. Profile frame times under controlled load before claiming a gain.
+
+### 18 December 2026 · §4.5-A synchronized log test
+
+The Mac Editor P4i run produced 5,904 records (four vehicles × 1,476 timestamps from 0.50 to 30.00 s). CSV and JSON matched all 18 fields and the live numeric SHA-256 digest `3ee45bc11f4d7e5eca6b8f1d0b5a2471a7c02158936925ff58ae99bd32cc3095`. See [export verification](../PHYSICS_API.md#synchronized-export-python-310-for-verification). This demonstrates export for the stock scenario and an ideal local altimeter. Mission import remains separate.
+
+The same run counted 611 five-camera frames in 29.573602464 wall seconds at 1920×1080 (20.7 FPS). Capture runs inside the timed interval. Hashing and file writing start after timing stops. This run falls below the 60 FPS requirement. The cause of variation remains unverified.

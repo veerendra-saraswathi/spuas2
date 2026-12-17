@@ -20,6 +20,9 @@ namespace Spuas.Lab
         const int Layer=30;
         const int Count=1476;
         FleetSweep fleet;
+        FleetExport capture;
+        readonly IdealAltimeter altimeter = new IdealAltimeter();
+        static Quaternion Attitude(float[] raw,int k) => Quaternion.Euler(-raw[k+6],raw[k+7],-raw[k+5]);
         readonly FleetReadings readings = new FleetReadings(4, new ConstantLoad());
         string status="Starting";
         bool stopped;
@@ -248,13 +251,19 @@ namespace Spuas.Lab
             clearance[j]=y-grid.Height(x,z);
             Vector3 p=new Vector3((float)x,(float)(y-grid.h[GloGrid.Mid]),(float)z);
             readings.Set(j, new System.Numerics.Vector3(p.x,p.y,p.z), data[i*8]);
+            drones[j].position=p;
             // Poll delivers all four positions in order before advancing to the next timestamp.
             if(j==3)for(int n=0;n<4;n++){
                 var raw=fleet.feeds[n].Values;
                 int k=i*8;
-                history[n].Append(raw[k],raw[k+1],Speed(raw,k),readings.Percent(n),readings.NearestM(n));
+                var pos=drones[n].position;
+                var q=Attitude(raw,k);
+                float speed=Speed(raw,k), battery=readings.Percent(n), nearest=readings.NearestM(n);
+                var state=new Spuas.PhysicsApi.State { PositionM=new System.Numerics.Vector3(pos.x,pos.y,pos.z) };
+                capture.Add(n,raw[k],pos.x,pos.y,pos.z,q.x,q.y,q.z,q.w,raw[k+4],raw[k+2],raw[k+3],
+                    speed,battery,nearest,raw[k+1],clearance[n],altimeter.AltitudeM(state,raw[k]));
+                history[n].Append(raw[k],raw[k+1],speed,battery,nearest);
             }
-            drones[j].position=p;
             trails[j].positionCount=i+1;
             trails[j].SetPosition(i,p);
         }
@@ -284,9 +293,21 @@ namespace Spuas.Lab
             status=pass?"Complete":"Check Console";
             Debug.Log(FormattableString.Invariant($"SPUAS P4i | {(pass?"PASS":"INCOMPLETE")} | {4*fleet.Matched}/5904 samples | {sets} five-camera frames | {fps:F1} FPS | {width}x{height} | startup {fleet.Startup:F2} s | peak worker RSS sum {fleet.PeakRss:F1} MiB | max lead {fleet.Lead} samples | wall {wallSeconds:F9} s"));
             StopStream();
+            if(pass){
+                try{
+                    string digest=capture.Digest();
+                    string path=capture.Save(Path.Combine(Application.dataPath,"..","Logs","Telemetry"));
+                    Debug.Log($"SPUAS export | {capture.Count} rows | {digest} | {Path.GetFullPath(path)}");
+                    status="Saved";
+                }catch(Exception e){
+                    status="Export failed";
+                    Debug.LogError("SPUAS export failed | "+e);
+                }
+            }
         }
         void Launch(){
             StopStream(); fleet=null;
+            capture=new FleetExport(Count);
             foreach(var log in history)log.Clear();
             plotted=-1;
             frame=sets=seen=0;fps=0;lastFrame=-1;finishing=false;
@@ -326,7 +347,7 @@ namespace Spuas.Lab
                     for(int j=0;j<4;j++){
                         var drone=drones[j];
                         if(previous==0)drone.gameObject.SetActive(true);
-                        drone.rotation=Quaternion.Euler(-V(j,6),V(j,7),-V(j,5));
+                        drone.rotation=Attitude(fleet.feeds[j].Values,frame*8);
                         angle=(V(j,0)*610)%360;
                         for(int k=0;k<4;k++)blades[j,k].localRotation=Quaternion.Euler(0,(k==0||k==3?angle:-angle)+k*45,0);
                     }

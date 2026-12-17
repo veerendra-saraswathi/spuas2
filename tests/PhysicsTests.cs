@@ -92,6 +92,22 @@ class PhysicsTests
         plot.Append(0.5f, -1, 40, 100, 85);
         Check(plot.Count==1 && plot.Row(0,0,51,0,250)==0 && plot.Row(0,1,51,0,25)==50, "reset and bounds");
         Reject<InvalidOperationException>(() => plot.Append(0.5f,0,0,0,0), "duplicate timestamp");
+        var export = new FleetExport(1);
+        void Add(int id, double time) => export.Add(id,time,1,2,3,0,0,0,1,0,0,0,0,100,1,2,2,2);
+        Reject<System.IO.InvalidDataException>(() => Add(1,0.5), "reject unordered vehicle");
+        Add(0,0.5);
+        Reject<System.IO.InvalidDataException>(() => Add(1,0.52), "reject mixed timestamps");
+        Reject<System.IO.InvalidDataException>(() => Add(1,double.NaN), "reject nonfinite clock");
+        Reject<System.IO.InvalidDataException>(() => export.Save(""), "reject incomplete export");
+        for(int i=1;i<4;i++) Add(i,0.5);
+        var temp = System.IO.Directory.CreateTempSubdirectory();
+        try {
+            var dir = export.Save(temp.FullName);
+            Check(System.IO.File.ReadAllLines(System.IO.Path.Combine(dir,"telemetry.csv")).Length==5, "CSV header plus four samples");
+            using var doc = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(System.IO.Path.Combine(dir,"telemetry.json")));
+            Check(doc.RootElement.GetProperty("samples").GetArrayLength()==4, "valid JSON fleet");
+            Check(export.Save(temp.FullName)!=dir, "preserve earlier runs");
+        } finally { temp.Delete(true); }
         Console.WriteLine(count + " checks passed");
     }
 }
