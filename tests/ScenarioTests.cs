@@ -6,6 +6,29 @@ static class ScenarioTests
 {
     public static void Run(Action<bool,string> check)
     {
+        var gridFile="SPUAS-Terrain-Check/Assets/Editor/Luxembourg.asc.txt";
+        var lines=System.IO.File.ReadAllLines(gridFile);
+        var data=new System.Collections.Generic.List<double>();
+        for(int row=6;row<lines.Length;row++)
+            foreach(var token in lines[row].Split(' ',StringSplitOptions.RemoveEmptyEntries)){
+                double v=double.Parse(token,System.Globalization.CultureInfo.InvariantCulture);
+                data.Add(v==-32768?double.NaN:v);
+            }
+        var fingerprint=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(gridFile)));
+        var demo=new Layout(fingerprint,data.ToArray()).Decode(System.IO.File.ReadAllText("scenarios/luxembourg-demo.csv"));
+        Vector3 Cell(int cell)=>Layout.CellPosition(cell,95,90,1.0/120,49.44166666666666,data[cell]);
+        var initial=demo.Preview(Cell);
+        var expected=new[]{new Vector3(-11359.935f,440,20849.063f),new Vector3(-14947.283f,440,2316.563f),
+            new Vector3(4783.131f,381,-3243.188f),new Vector3(-2989.457f,352,-21775.688f)};
+        check(initial.Count==4,"demo vehicle count");
+        for(int i=0;i<4;i++){
+            check(Vector3.Distance(initial[i].Next.PositionM,expected[i])<.01f,$"D{i+1} local coordinates and altitude");
+            check(initial[i].Next.EnergyWh==(i==3?7.5f:10f),$"D{i+1} initial energy");
+        }
+        for(int i=0;i<100;i++)initial.Step();
+        check(initial[3].AltitudeM>352 && initial[3].Next.EnergyWh<7.5f,"D4 advances");
+        var reset=demo.Preview(Cell);
+        check(reset.Steps==0 && reset[3].AltitudeM==352 && reset[3].Next.EnergyWh==7.5f,"demo reset");
         var layout=new Layout("abc",new[]{320.0,double.NaN,345.0,390.0});
         void Reject<T>(Action act,string label) where T:Exception{
             try{act();}catch(T){check(true,label);return;}

@@ -148,3 +148,7 @@ Partial. The Unity 6.7 Editor opened a [four-waypoint WPL 110 fixture](../exampl
 ### 18 December 2026 · §4.4-A scenario builder
 
 Partial. In Unity 6.7 on Mac, four vehicles were placed on the bundled elevation grid. Save and reload preserved D4 at 35 m above a 317 m cell and 75% charge. One 20 ms sample step displayed 352.00 m and 7.4997 Wh. The [builder guide](../SCENARIO_BUILDER.md) links the tested layout. The suite passed 79 C# checks and 34 Python tests. Map placement and sample physics were exercised. Dragging a separate terrain file and driving the 3D scene from the layout remain unverified.
+
+### 18 December 2026 · §4.4-A 3D layout preview
+
+Partial. Unity 6.7 on Mac displayed D1–D4 over the bundled Luxembourg grid in [Demo 3D](../SCENARIO_BUILDER.md). At true scale, Step advanced 20 ms. Start and Pause reached 0.90 s with D4 at 352.12 m and 74.87% charge. Reset and Relief ×24 restored the initial display of 352.00 m and 75%. The suite passed 90 C# checks and 34 Python tests, including checks of all four initial positions and battery values. The Editor projects symbols over a terrain mesh using sample physics. Driving the JSBSim fleet from this layout remains open.

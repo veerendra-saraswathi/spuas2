@@ -366,7 +366,7 @@ internal sealed class SpuasMapPanel
     Vector2 pressed;
     bool dragging;
 
-    static int[] Topology(Grid g,out int[] cells,out int[] indices)
+    internal static int[] Topology(Grid g,out int[] cells,out int[] indices)
     {
         cells=new int[g.count];
         indices=new int[g.values.Length];

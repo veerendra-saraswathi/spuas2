@@ -11,6 +11,8 @@ using Vec=System.Numerics.Vector3;
 public sealed class SpuasScenarioWindow : EditorWindow
 {
     Grid grid;
+    SpuasScenarioView scene;
+    bool threeD;
     Texture2D map;
     Layout layout;
     SampleFleet preview;
@@ -28,7 +30,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         w.Show();
     }
     void OnEnable(){Try(()=>Terrain(Demo));}
-    void OnDisable(){if(map)DestroyImmediate(map);running=false;}
+    void OnDisable(){scene?.Dispose();scene=null;if(map)DestroyImmediate(map);running=false;}
     void Try(Action action){
         try{error=null;action();}
         catch(Exception ex) when(ex is IOException || ex is FormatException || ex is ArgumentException || ex is UnauthorizedAccessException)
@@ -46,6 +48,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
             pixels[(g.height-1-i/g.width)*g.width+i%g.width]=double.IsNaN(g.values[i])?
                 new Color(.045f,.09f,.14f):Color.Lerp(new Color(.05f,.30f,.34f),new Color(.8f,.87f,.56f),t);
         }
+        scene?.Dispose();scene=null;
         if(map)DestroyImmediate(map);
         map=new Texture2D(g.width,g.height,TextureFormat.RGBA32,false){filterMode=FilterMode.Point};
         map.SetPixels32(pixels);map.Apply(false,true);
@@ -68,12 +71,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         layout=next;saved=file;selected=layout.Count-1;Changed(false);
         Debug.Log($"SPUAS scenario | reloaded {layout.Count} objects | {file}");
     }
-    Vec Ground(int cell){
-        double metres=grid.step*111195;
-        double lat=grid.south+grid.height*grid.step/2;
-        return new Vec((float)((cell%grid.width+.5-grid.width*.5)*metres*Math.Cos(lat*Math.PI/180)),
-            (float)grid.values[cell],(float)((grid.height*.5-cell/grid.width-.5)*metres));
-    }
+    Vec Ground(int cell)=>Layout.CellPosition(cell,grid.width,grid.height,grid.step,grid.south,grid.values[cell]);
     void Update(){
         if(!running)return;
         double now=EditorApplication.timeSinceStartup;
@@ -86,6 +84,13 @@ public sealed class SpuasScenarioWindow : EditorWindow
             if(GUILayout.Button("Terrain…",EditorStyles.toolbarButton))Try(()=>Terrain(EditorUtility.OpenFilePanel("ASCII grid","","")));
             if(GUILayout.Button("Luxembourg",EditorStyles.toolbarButton))Try(()=>Terrain(Demo));
             if(layout!=null){
+                if(GUILayout.Button("Demo 3D",EditorStyles.toolbarButton))Try(()=>{
+                    if(!ReplaceOK())return;
+                    dirty=false;
+                    Terrain(Demo);
+                    Load(Path.Combine(Folder,"luxembourg-demo.csv"));
+                    threeD=true;
+                });
                 if(GUILayout.Button("Save copy",EditorStyles.toolbarButton))Try(Save);
                 if(GUILayout.Button("Open…",EditorStyles.toolbarButton))Try(()=>Load(EditorUtility.OpenFilePanel("Open layout",Folder,"csv")));
                 using(new EditorGUI.DisabledScope(saved==null))
@@ -96,14 +101,25 @@ public sealed class SpuasScenarioWindow : EditorWindow
         }
         if(error!=null)EditorGUILayout.HelpBox(error,MessageType.Warning);
         if(layout==null)return;
-        GUILayout.Label($"{source}   /   {grid.width} × {grid.height}   /   North up",EditorStyles.boldLabel);
+        using(new EditorGUILayout.HorizontalScope()){
+            threeD=GUILayout.Toolbar(threeD?1:0,new[]{"2D placement","3D preview"},GUILayout.Width(220))==1;
+            GUILayout.Label($"{source}   /   {grid.width} × {grid.height}",EditorStyles.boldLabel);
+        }
         using(new EditorGUILayout.HorizontalScope()){
             float side=Mathf.Min(position.width-275,position.height-115);
             var area=GUILayoutUtility.GetRect(side,side,GUILayout.Width(side),GUILayout.Height(side));
-            DrawMap(area);
+            if(threeD){
+                scene??=new SpuasScenarioView(grid,Ground);
+                if(layout.Count>0)preview??=layout.Preview(Ground);
+                int next=scene.Draw(area,layout,preview,selected);
+                if(next!=selected){selected=next;Repaint();}
+            }else DrawMap(area);
             using(new EditorGUILayout.VerticalScope(GUILayout.Width(250))){
                 GUILayout.Label($"Vehicles   /   {layout.Count}",EditorStyles.boldLabel);
-                GUILayout.Label("Click terrain to add. Click a marker to select. Shift-click to move the selection. Drop an ASCII grid to change terrain.",EditorStyles.wordWrappedLabel);
+                if(threeD){
+                    GUILayout.Label("Drag to orbit. Select a vehicle by its label. Height scale affects the view only.",EditorStyles.wordWrappedLabel);
+                    scene.Controls();
+                }else GUILayout.Label("Click terrain to add. Click a marker to select. Shift-click to move the selection. Drop an ASCII grid to change terrain.",EditorStyles.wordWrappedLabel);
                 if(selected>=0)Inspector();
             }
         }
@@ -134,6 +150,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
             var r=preview[selected];
             GUILayout.Label($"{preview.TimeS:F2} s   /   {r.AltitudeM:F2} m elevation");
             GUILayout.Label($"{r.Next.VelocityMps.Length():F2} m/s   /   {r.Next.EnergyWh:F4} Wh");
+            GUILayout.Label($"{r.AltitudeM-grid.values[e.Cell]:F2} m above cell   /   {r.Next.EnergyWh*100/SampleFleet.CapacityWh:F2}%");
         }
     }
     void DrawMap(Rect area){

@@ -35,6 +35,13 @@ namespace Spuas.Scenarios
             if(index==Count)entries.Add(e); else entries[index]=e;
         }
         public void Remove(int index) => entries.RemoveAt(index);
+        public static Vector3 CellPosition(int cell,int width,int height,double degrees,double south,double elevation)
+        {
+            double metres=degrees*111195;
+            double latitude=south+height*degrees/2;
+            return new Vector3((float)((cell%width+.5-width*.5)*metres*Math.Cos(latitude*Math.PI/180)),
+                (float)elevation,(float)((height*.5-cell/width-.5)*metres));
+        }
         public SampleFleet Preview(Func<int,Vector3> ground)
         {
             var fleet=new SampleFleet(Count);
