@@ -1,0 +1,4 @@
+SPUAS timing | 2026-12-17T19:57:23.2334870Z | AMD Radeon Pro 5300M | Ultra | vsync 1 | target -1 | lostFocus False | resized False | frames 1278 | ms p50 18.473 p95 48.813 p99 86.986 max 167.039 | overBudget 818 | pollPct 0.813 | plotPct 0.408 | gen0 10
+SPUAS P4i | PASS | 5904/5904 samples | 1278 five-camera frames | 43.2 FPS | 1920x1080 | startup 0.91 s | peak worker RSS sum 102.3 MiB | max lead 1 samples | wall 29.569065873 s
+SPUAS timing | 2026-12-17T19:57:58.4099720Z | AMD Radeon Pro 5300M | Ultra | vsync 1 | target -1 | lostFocus False | resized False | frames 457 | ms p50 27.441 p95 92.883 p99 1369.357 max 2089.521 | overBudget 449 | pollPct 0.730 | plotPct 0.287 | gen0 5
+SPUAS P4i | PASS | 5904/5904 samples | 457 five-camera frames | 15.9 FPS | 1920x1080 | startup 0.95 s | peak worker RSS sum 101.9 MiB | max lead 2 samples | wall 28.766737633 s

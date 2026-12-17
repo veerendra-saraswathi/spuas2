@@ -40,10 +40,14 @@ namespace Spuas.Lab
         Scene lab;
 #if UNITY_EDITOR
         [MenuItem("Tools/SPUAS/Physics lab/Fleet views (4 drones)")]
-        static void Run()
+        static void Run() => Begin(false);
+        [MenuItem("Tools/SPUAS/Physics lab/Profile fleet twice")]
+        static void Profile() => Begin(true);
+        static void Begin(bool profile)
         {
             if(EditorApplication.isPlayingOrWillChangePlaymode)
             { Debug.LogWarning("SPUAS P4i | Stop Play Mode before starting the lab."); return; }
+            SessionState.SetBool(Key+".profile",profile);
             SessionState.SetBool(Key,true);
             EditorApplication.EnterPlaymode();
         }
@@ -62,7 +66,8 @@ namespace Spuas.Lab
                 new CreateSceneParameters(LocalPhysicsMode.None));
             var host=new GameObject("SPUAS F450");
             SceneManager.MoveGameObjectToScene(host,scene);
-            host.AddComponent<SpuasFleetViews>();
+            host.AddComponent<SpuasFleetViews>().profileRuns=SessionState.GetBool(Key+".profile",false)?2:0;
+            SessionState.EraseBool(Key+".profile");
         }
 #endif
         GameObject Node(string label,Transform parent,Vector3 p)
@@ -138,6 +143,22 @@ namespace Spuas.Lab
         readonly string[] names={"Fleet","D1","D2","D3","D4"};
         int main, width, height, lastFrame=-1, seen, sets;
         double started, fps;
+        int profileRuns;
+        double restartAfter;
+        readonly System.Collections.Generic.List<double> frameTimes=new System.Collections.Generic.List<double>(16384);
+        double pollSeconds, plotSeconds;
+        bool resized, lostFocus;
+        string startUtc;
+        int gcStart;
+        void ReportTiming(double elapsed){
+            if(frameTimes.Count==0)return;
+            var ms=new double[frameTimes.Count];
+            for(int i=0;i<ms.Length;i++)ms[i]=1000*(frameTimes[i]-(i==0?0:frameTimes[i-1]));
+            Array.Sort(ms);
+            double P(double f)=>ms[(int)Math.Ceiling(f*ms.Length)-1];
+            int slow=Array.FindAll(ms,v=>v>1000.0/60).Length;
+            Debug.Log(FormattableString.Invariant($"SPUAS timing | {startUtc} | {SystemInfo.graphicsDeviceName} | {QualitySettings.names[QualitySettings.GetQualityLevel()]} | vsync {QualitySettings.vSyncCount} | target {Application.targetFrameRate} | lostFocus {lostFocus} | resized {resized} | frames {ms.Length} | ms p50 {P(.5):F3} p95 {P(.95):F3} p99 {P(.99):F3} max {P(1):F3} | overBudget {slow} | pollPct {100*pollSeconds/elapsed:F3} | plotPct {100*plotSeconds/elapsed:F3} | gen0 {GC.CollectionCount(0)-gcStart}"));
+        }
         bool finishing;
         void Rendered(Camera cam){
             if(stopped || fleet==null || fleet.Matched==0)return;
@@ -149,6 +170,8 @@ namespace Spuas.Lab
             seen|=bit;
             if(seen==31){
                 sets++;
+                frameTimes.Add(Time.realtimeSinceStartupAsDouble-started);
+                lostFocus |= !Application.isFocused;
                 if(finishing)Finish();
             }
         }
@@ -282,7 +305,8 @@ namespace Spuas.Lab
         }
         double deadline;
         void Finish(){
-            double wallSeconds=Time.realtimeSinceStartupAsDouble-started;
+            double wallSeconds=sets>0 && seen==31 ? frameTimes[sets-1] : Time.realtimeSinceStartupAsDouble-started;
+            if(wallSeconds>0)ReportTiming(wallSeconds);
             fps=wallSeconds>0 ? sets/wallSeconds : 0;
             bool pass=wallSeconds>0 && sets>0 && fleet.Done && fleet.Matched==Count && seen==31;
             for(int j=0;j<4;j++){
@@ -290,6 +314,7 @@ namespace Spuas.Lab
                 Debug.Log(FormattableString.Invariant($"SPUAS telemetry | D{j+1} | estimated battery {readings.Percent(j):F2}% | nearest displayed {readings.NearestM(j):F2} m"));
                 Debug.Log($"SPUAS P4i | D{j+1} | {fleet.feeds[j].Received} samples | map clearance {clearance[j]:F3} m");
             }
+            if(!pass)profileRuns=0;
             status=pass?"Complete":"Check Console";
             Debug.Log(FormattableString.Invariant($"SPUAS P4i | {(pass?"PASS":"INCOMPLETE")} | {4*fleet.Matched}/5904 samples | {sets} five-camera frames | {fps:F1} FPS | {width}x{height} | startup {fleet.Startup:F2} s | peak worker RSS sum {fleet.PeakRss:F1} MiB | max lead {fleet.Lead} samples | wall {wallSeconds:F9} s"));
             StopStream();
@@ -299,14 +324,23 @@ namespace Spuas.Lab
                     string path=capture.Save(Path.Combine(Application.dataPath,"..","Logs","Telemetry"));
                     Debug.Log($"SPUAS export | {capture.Count} rows | {digest} | {Path.GetFullPath(path)}");
                     status="Saved";
+#if UNITY_EDITOR
+                    if(profileRuns>0){
+                        if(--profileRuns==0) EditorApplication.delayCall+=()=>EditorApplication.ExitPlaymode();
+                        else restartAfter=Time.realtimeSinceStartupAsDouble+2;
+                    }
+#endif
                 }catch(Exception e){
-                    status="Export failed";
+                    profileRuns=0;status="Export failed";
                     Debug.LogError("SPUAS export failed | "+e);
                 }
             }
         }
         void Launch(){
             StopStream(); fleet=null;
+            frameTimes.Clear();
+            pollSeconds=plotSeconds=restartAfter=0;
+            resized=lostFocus=false;
             capture=new FleetExport(Count);
             foreach(var log in history)log.Clear();
             plotted=-1;
@@ -326,7 +360,7 @@ namespace Spuas.Lab
         }
         void Fail(Exception e)
         {
-            status="Error • see Console"; StopStream();
+            profileRuns=0;status="Error • see Console"; StopStream();
             Debug.LogError("SPUAS P4i | "+e.ToString());
         }
         void StopStream(){stopped=true;fleet?.Dispose();}
@@ -334,15 +368,22 @@ namespace Spuas.Lab
         void Update()
         {
             if(fleet==null)return;
-            if(width!=Screen.width||height!=Screen.height)View();
+            if(restartAfter>0 && Time.realtimeSinceStartupAsDouble>=restartAfter){Launch();return;}
+            if(width!=Screen.width||height!=Screen.height){resized|=fleet.Matched>0;View();}
             if(stopped)return;
             if(finishing){if(Time.realtimeSinceStartupAsDouble>deadline)Finish();return;}
             try {
                 int previous=fleet.Matched;
+                double beforePoll=Time.realtimeSinceStartupAsDouble;
                 fleet.Poll(Place);
+                if(previous>0)pollSeconds+=Time.realtimeSinceStartupAsDouble-beforePoll;
                 if(previous!=fleet.Matched){
                     frame=fleet.Matched-1;
-                    if(previous==0)started=Time.realtimeSinceStartupAsDouble;
+                    if(previous==0){
+                        startUtc=DateTime.UtcNow.ToString("o");
+                        gcStart=GC.CollectionCount(0);
+                        started=Time.realtimeSinceStartupAsDouble;
+                    }
                     status="LIVE";
                     for(int j=0;j<4;j++){
                         var drone=drones[j];
@@ -408,7 +449,9 @@ namespace Spuas.Lab
             }
             if(fleet.Matched>0){
                 int selected=Math.Max(0,main-1);
+                double beforePlot=Time.realtimeSinceStartupAsDouble;
                 RefreshPlots(selected);
+                if(!stopped)plotSeconds+=Time.realtimeSinceStartupAsDouble-beforePlot;
                 float span=w*.5f-16,top=y-125,cell=span*.5f;
                 Box(8,top,span,120,ink);
                 Box(8,top,4,120,colors[selected]);
@@ -426,11 +469,14 @@ namespace Spuas.Lab
             Txt(14,y+10,$"{status}    {V(0,0):F2} s    {4*fleet.Matched}/5904 samples    {sets} frames    {(fps>0?fps.ToString("F1")+" FPS":"")}");
             Txt(14,y+48,"Four stock F450 runs   /   Local offsets   /   Visual terrain only");
             }
+            bool enabledBefore=GUI.enabled;
+            GUI.enabled=enabledBefore && profileRuns==0;
             int next=GUI.Toolbar(new Rect(w-420,y+10,408,31),main,names);
             if(next!=main){main=next;View();}
             if(GUI.Button(new Rect(w-420,y+48,132,31),shade?"Show Terra":"Show relief")){shade=!shade;PaintSurface();}
             if(GUI.Button(new Rect(w-282,y+48,132,31),"New run"))Launch();
-            if(!stopped && GUI.Button(new Rect(w-144,y+48,132,31),"Stop")){StopStream();status="Stopped";}
+            GUI.enabled=enabledBefore;
+            if(!stopped && GUI.Button(new Rect(w-144,y+48,132,31),"Stop")){profileRuns=0;StopStream();status="Stopped";}
             GUI.matrix=old;GUI.color=color;
         }
         void OnDestroy(){StopStream(); if(plots)Destroy(plots); foreach(var m in levels)if(m)Destroy(m);if(relief)Destroy(relief); if(photo)Destroy(photo); foreach(var m in materials)if(m)Destroy(m);}

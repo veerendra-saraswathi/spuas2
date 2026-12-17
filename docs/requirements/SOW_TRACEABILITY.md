@@ -129,3 +129,14 @@ Both rates reconcile with the frame counts. Neither meets 60 FPS. The variation 
 The Mac Editor P4i run produced 5,904 records (four vehicles × 1,476 timestamps from 0.50 to 30.00 s). CSV and JSON matched all 18 fields and the live numeric SHA-256 digest `3ee45bc11f4d7e5eca6b8f1d0b5a2471a7c02158936925ff58ae99bd32cc3095`. See [export verification](../PHYSICS_API.md#synchronized-export-python-310-for-verification). This demonstrates export for the stock scenario and an ideal local altimeter. Mission import remains separate.
 
 The same run counted 611 five-camera frames in 29.573602464 wall seconds at 1920×1080 (20.7 FPS). Capture runs inside the timed interval. Hashing and file writing start after timing stops. This run falls below the 60 FPS requirement. The cause of variation remains unverified.
+
+### 18 December 2026 IST · §5 paired performance profile
+
+[Frame timings](../benchmarks/2026-12-18-fleet.log.txt) and [macOS power limits](../benchmarks/2026-12-18-limits.csv) use UTC. Both Unity 6.7 Editor trials used the Radeon Pro 5300M, Ultra quality, VSync 1, five cameras and 1920×1080. No resize or focus loss was recorded.
+
+| Trial | FPS | Median ms | p95 ms | Max ms | Over 16.67 ms | CPU speed limit samples |
+|---|---:|---:|---:|---:|---:|---:|
+| First | 43.2 | 18.47 | 48.81 | 167.04 | 818/1278 | 28–35% |
+| Repeat | 15.9 | 27.44 | 92.88 | 2089.52 | 449/457 | 24–26% |
+
+Both exports matched the prior 5,904-row digest. The render window begins on receipt of the first matched batch, so delayed initial delivery can shorten the measured window. Polling and graph refresh together consumed 1.22% and 1.02% of the measured windows. The system limits decreased alongside throughput, but the data cannot establish a thermal cause or isolate GPU and Editor delays. Neither trial meets 60 FPS. Repeat after power limits recover, with CPU and GPU profiling, before attributing the difference to software changes.
