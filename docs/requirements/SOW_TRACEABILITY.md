@@ -94,3 +94,7 @@ Retain the evidence exporter as an optional handoff mechanism. S1.a and S2 integ
 Fleet Views counts a frame once all five camera callbacks occur in the same Unity frame. The wall clock starts when Unity processes the first matched telemetry batch and ends on the final complete camera set for a successful run. Startup is separate. This measures camera callbacks, not display refresh or physically presented frames.
 
 Run `python3 tools/unity_benchmark.py SPUAS-Terrain-Check/Logs/Editor.log --csv /tmp/spuas-fps.csv` after a new run. The report divides complete frames by wall seconds and checks the logged FPS to its displayed precision. Exit code 2 indicates invalid or inconsistent timing. Earlier logs without wall time remain unverified. A consistent calculation alone does not establish SOW performance acceptance.
+
+### Section 4.3 and 6 prototype update
+
+[Physics API 1.0.0](../PHYSICS_API.md) adds a configuration and step contract, strict version checks, basic aerodynamic and battery examples and one ideal altitude sensor. The standalone suite passed 17 checks. The assemblies and Editor check compiled separately against Unity references. Unity package resolution and runtime execution remain unverified. The examples are independent of the existing fleet. Broader sensor coverage, integration and model validation remain open.

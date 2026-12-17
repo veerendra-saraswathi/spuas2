@@ -1,0 +1,7 @@
+{
+  "name": "Spuas.PhysicsSamples",
+  "references": [
+    "Spuas.PhysicsApi"
+  ],
+  "noEngineReferences": true
+}

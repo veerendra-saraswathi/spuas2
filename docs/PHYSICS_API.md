@@ -1,0 +1,18 @@
+# Physics API 1.0.0
+
+The embedded Unity packages under `SPUAS-Terrain-Check/Packages` separate the contract (`com.spuas.physics`) from examples (`com.spuas.physics.samples`). They do not change the existing JSBSim fleet.
+
+## Run the checks
+
+From the repository root on the Mac with Unity 6000.7.0f1 installed, run `bash tools/test_physics.sh`. This builds separate assemblies and executes the contract tests outside Unity. To use another .NET 10 SDK installation, set DOTNET_ROOT to its root.
+
+Open the checkout's SPUAS-Terrain-Check project in Unity. After package resolution and script compilation, select **Tools → SPUAS → Physics lab → Validate physics packages** in Edit mode. The expected Console result is `SPUAS physics 1.0.0 | PASS | 100 steps | 20 m | 9.99 Wh`. This is an in-memory test with no scene or terrain dependencies.
+
+## Implement a model
+
+1. Create a Unity package with a dependency on `com.spuas.physics` version `1.0.0`. Reference the `Spuas.PhysicsApi` assembly from your assembly definition. See the samples package for a complete example.
+2. Implement IDynamics, IBattery or ISensor. Declare a literal ApiVersion matching the contract you tested. The Simulation constructor rejects missing models and any version mismatch, including a patch change.
+3. Construct one Simulation per vehicle with mass (kg), effective drag area (m²), capacity (Wh) and the three models. Supply a normalized XYZW quaternion, local position (m), velocity (m/s) and remaining energy (Wh). Use System.Numerics vectors in the Unity local frame with Y up.
+4. Call Step with the current state, world-frame force (N), torque (N·m), electrical load (W) and positive elapsed seconds. Pass Result.Next to the next step. TimeS starts at zero. Dynamics receives the start time, the altimeter samples the end state and the clock advances only after validation. Use stateless models because internal plug-in mutations cannot be rolled back.
+
+The example uses a point mass with gravity, still-air quadratic drag and semi-implicit Euler integration. It preserves orientation and rejects nonzero torque. Use small time steps and check convergence. The battery integrates supplied power to a zero floor without cutting thrust. Altitude is height above the local origin. This example does not model ground clearance, attitude dynamics, sensor noise or hardware accuracy.

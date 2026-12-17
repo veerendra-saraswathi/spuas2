@@ -1,0 +1,9 @@
+{
+  "name": "com.spuas.physics.samples",
+  "displayName": "Spuas.PhysicsSamples",
+  "version": "1.0.0",
+  "unity": "6000.0",
+  "dependencies": {
+    "com.spuas.physics": "1.0.0"
+  }
+}

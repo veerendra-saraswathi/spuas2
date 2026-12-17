@@ -1,0 +1,58 @@
+using System;
+using System.Numerics;
+using Spuas.PhysicsApi;
+using Spuas.PhysicsSamples;
+
+class PhysicsTests
+{
+    sealed class Fault : ISensor
+    {
+        public string ApiVersion { get; set; }
+        public float AltitudeM(State state, double timeS) => float.NaN;
+    }
+    static int count;
+    static void Check(bool ok, string label)
+    {
+        if (!ok) throw new Exception(label);
+        Console.WriteLine("PASS " + label);
+        count++;
+    }
+    static void Reject<T>(Action action, string label) where T : Exception
+    {
+        try { action(); }
+        catch (T) { Check(true, label); return; }
+        throw new Exception(label);
+    }
+    static Simulation Create(ISensor sensor, float mass = 1) =>
+        new Simulation(new Configuration(mass, 1, 10), new BasicAerodynamics(), new ConstantLoad(), sensor);
+    static void Main()
+    {
+        var alt = new IdealAltimeter();
+        Reject<NotSupportedException>(() => Create(new Fault { ApiVersion = "1.0.1" }), "reject incompatible patch");
+        Reject<NotSupportedException>(() => Create(null), "missing sensor");
+        Reject<ArgumentOutOfRangeException>(() => Create(alt, 0), "zero mass");
+        var sim = Create(alt);
+        var s = new State { EnergyWh = 10, Orientation = Quaternion.Identity, PositionM = Vector3.UnitY * 20 };
+        var c = new Command { AppliedForceN = Vector3.UnitY * 9.80665f, LoadW = 36 };
+        var r = sim.Step(s, c, 1);
+        Check(r.AltitudeM == 20 && r.Next.VelocityMps == Vector3.Zero, "balanced forces");
+        Check(Math.Abs(r.Next.EnergyWh - 9.99) < 0.00001, "watt hours");
+        Check(sim.TimeS == 1 && s.EnergyWh == 10, "clock and input isolation");
+        Check(sim.Step(s, c, 1100).Next.EnergyWh == 0, "battery floor");
+        s.VelocityMps = Vector3.UnitX * 2;
+        r = sim.Step(s, c, 0.1f);
+        Check(Math.Abs(r.NetForceN.X + 2.45f) < 0.0001, "quadratic drag");
+        Check(Math.Abs(r.Next.PositionM.X - 0.1755f) < 0.0001, "position integration");
+        r = sim.Step(s, default, 0.1f);
+        Check(Math.Abs(r.AltitudeM - 19.9019335f) < 0.00001, "post-step altimeter");
+        Reject<ArgumentOutOfRangeException>(() => sim.Step(s, c, 0), "zero time");
+        Reject<ArgumentOutOfRangeException>(() => sim.Step(s, c, float.NaN), "invalid time");
+        Reject<ArgumentException>(() => sim.Step(default, c, 1), "invalid orientation");
+        Reject<ArgumentException>(() => sim.Step(s, new Command { LoadW = -1 }, 1), "negative load");
+        Reject<NotSupportedException>(() => sim.Step(s, new Command { AppliedTorqueNm = Vector3.One }, 1), "unsupported torque");
+        var bad = Create(new Fault { ApiVersion = Simulation.Version });
+        Reject<InvalidOperationException>(() => bad.Step(s, c, 1), "invalid sensor");
+        Check(bad.TimeS == 0, "failed step preserves clock");
+        Console.WriteLine(count + " checks passed");
+    }
+}

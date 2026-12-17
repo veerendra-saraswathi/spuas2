@@ -1,0 +1,7 @@
+{
+  "name": "com.spuas.physics",
+  "displayName": "Spuas.PhysicsApi",
+  "version": "1.0.0",
+  "unity": "6000.0",
+  "dependencies": {}
+}
