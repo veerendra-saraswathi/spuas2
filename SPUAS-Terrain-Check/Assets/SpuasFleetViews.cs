@@ -231,14 +231,15 @@ namespace Spuas.Lab
         }
         double deadline;
         void Finish(){
-            fps=sets/Math.Max(.001,Time.realtimeSinceStartupAsDouble-started);
-            bool pass=sets>0 && fleet.Done && fleet.Matched==Count && seen==31;
+            double wallSeconds=Time.realtimeSinceStartupAsDouble-started;
+            fps=wallSeconds>0 ? sets/wallSeconds : 0;
+            bool pass=wallSeconds>0 && sets>0 && fleet.Done && fleet.Matched==Count && seen==31;
             for(int j=0;j<4;j++){
                 pass &= fleet.tracks[j].count==Count && fleet.feeds[j].Received==Count;
                 Debug.Log($"SPUAS P4i | D{j+1} | {fleet.feeds[j].Received} samples | map clearance {clearance[j]:F3} m");
             }
             status=pass?"Complete":"Check Console";
-            Debug.Log($"SPUAS P4i | {(pass?"PASS":"INCOMPLETE")} | {4*fleet.Matched}/5904 samples | {sets} five-camera frames | {fps:F1} FPS | {width}x{height} | startup {fleet.Startup:F2} s | peak worker RSS sum {fleet.PeakRss:F1} MiB | max lead {fleet.Lead} samples");
+            Debug.Log(FormattableString.Invariant($"SPUAS P4i | {(pass?"PASS":"INCOMPLETE")} | {4*fleet.Matched}/5904 samples | {sets} five-camera frames | {fps:F1} FPS | {width}x{height} | startup {fleet.Startup:F2} s | peak worker RSS sum {fleet.PeakRss:F1} MiB | max lead {fleet.Lead} samples | wall {wallSeconds:F9} s"));
             StopStream();
         }
         void Launch(){

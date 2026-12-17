@@ -88,3 +88,9 @@ The row suffixes below are local tracking IDs. The numerical prefixes correspond
 ## Scope and next review
 
 Retain the evidence exporter as an optional handoff mechanism. S1.a and S2 integration, Jetson and Omniverse are outside the named deliverables for Problem 5. Give them no SOW credit. Revisit a row when new test evidence or client clarification is available. Preserve the earlier result and its limitations. Do not derive a completion percentage from these rows without agreed weights.
+
+### Four-drone timing check (P4i)
+
+Fleet Views counts a frame once all five camera callbacks occur in the same Unity frame. The wall clock starts when Unity processes the first matched telemetry batch and ends on the final complete camera set for a successful run. Startup is separate. This measures camera callbacks, not display refresh or physically presented frames.
+
+Run `python3 tools/unity_benchmark.py SPUAS-Terrain-Check/Logs/Editor.log --csv /tmp/spuas-fps.csv` after a new run. The report divides complete frames by wall seconds and checks the logged FPS to its displayed precision. Exit code 2 indicates invalid or inconsistent timing. Earlier logs without wall time remain unverified. A consistent calculation alone does not establish SOW performance acceptance.

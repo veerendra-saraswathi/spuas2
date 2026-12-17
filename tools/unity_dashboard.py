@@ -35,6 +35,9 @@ for r in records:
       <td>{esc(r["fps"])}</td>
       <td>{esc(r["rendered_frames"])}</td>
       <td>{esc(r["resolution"])}</td>
+      <td>{esc(r.get("wall_seconds") or "—")}</td>
+      <td>{esc(r.get("calculated_fps") or "—")}</td>
+      <td>{esc(r.get("timing") or "unverified")}</td>
     </tr>
     """)
 
@@ -72,7 +75,7 @@ input{background:#172235;color:white;border:1px solid #475569;
 <table>
 <thead><tr>
 <th>Milestone</th><th>Status</th><th>FPS</th>
-<th>Rendered frames</th><th>Resolution</th>
+<th>Rendered frames</th><th>Resolution</th><th>Wall time (s)</th><th>Calculated FPS</th><th>Timing</th>
 </tr></thead>
 <tbody>ROWS</tbody>
 </table>
