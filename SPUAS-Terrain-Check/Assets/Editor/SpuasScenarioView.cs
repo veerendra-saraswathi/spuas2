@@ -61,7 +61,12 @@ internal sealed class SpuasScenarioView : IDisposable
         }
     }
 
-    void Render(Rect r){
+    readonly SpuasPreviewDrone drone=new SpuasPreviewDrone();
+    bool hadFlight;
+    float modelSize;
+    Vector3 World(Vec p)=>new Vector3(p.X,(p.Y-mid)*relief,p.Z)*scale;
+    Vector3 Centre(Vec p)=>World(p)+Vector3.up*modelSize*.5f;
+    void Render(Rect r,ScenarioFlight flight,int count,int selected){
         renderer.BeginPreview(r,GUIStyle.none);
         try{
             var cam=renderer.camera;
@@ -77,6 +82,14 @@ internal sealed class SpuasScenarioView : IDisposable
             cam.transform.position=matrix.MultiplyPoint3x4(mesh.bounds.center)-cam.transform.forward*(radius*3);
             projection=cam.projectionMatrix*cam.worldToCameraMatrix;
             renderer.DrawMesh(mesh,matrix,paint,0);
+            if(flight!=null){
+                modelSize=radius*.095f;
+                for(int i=0;i<count;i++){
+                    var a=flight.Euler(i);
+                    drone.Draw(renderer,Centre(flight.Position(i)),Quaternion.Euler(a.X,a.Y,a.Z),
+                               modelSize,flight.Seconds,i==selected);
+                }
+            }
             cam.Render();
         }finally{image=renderer.EndPreview();}
         size=r.size;refresh=false;
@@ -87,17 +100,27 @@ internal sealed class SpuasScenarioView : IDisposable
         return r.center+new Vector2(clip.x*r.width*.5f,-clip.y*r.height*.5f);
     }
 
-    public int Draw(Rect area,Layout layout,SampleFleet fleet,int selected){
+    public int Draw(Rect area,Layout layout,SampleFleet fleet,int selected,ScenarioFlight flight){
         int id=GUIUtility.GetControlID(FocusType.Passive,area);
         var ev=Event.current;
         if(ev.type==EventType.Repaint){
-            if(refresh||!image||size!=area.size)Render(area);
+            if(refresh||!image||size!=area.size||flight!=null||hadFlight)Render(area,flight,layout.Count,selected);
+            hadFlight=flight!=null;
             GUI.DrawTexture(area,image);
         }
         GUI.BeginGroup(area);
         var r=new Rect(Vector2.zero,area.size);
-        GUI.Label(new Rect(9,5,r.width-18,23),$"Height ×{relief:0}    /    Vehicle symbols enlarged",EditorStyles.whiteLabel);
+        GUI.Label(new Rect(9,5,r.width-18,23),$"Height ×{relief:0}    /    {(flight==null?"Vehicle symbols enlarged":"F450 models enlarged and raised")}",EditorStyles.whiteLabel);
         for(int i=0;i<layout.Count;i++){
+            if(flight!=null){
+                var pos=flight.Position(i);
+                var clip=projection.MultiplyPoint3x4(Centre(pos));
+                var xy=r.center+new Vector2(clip.x*r.width*.5f,-clip.y*r.height*.5f);
+                var pin=Project(r,pos);
+                EditorGUI.DrawRect(new Rect(pin.x-2,pin.y-2,4,4),Color.white);
+                if(GUI.Button(new Rect(xy.x-21,xy.y-38,42,19),"D"+(i+1)))selected=i;
+                continue;
+            }
             var anchor=Project(r,ground(layout[i].Cell));
             var point=Project(r,fleet[i].Next.PositionM);
             var tint=i==selected?Color.yellow:Color.cyan;
@@ -128,7 +151,7 @@ internal sealed class SpuasScenarioView : IDisposable
         return selected;
     }
     public void Dispose(){
-        renderer.Cleanup();
+        renderer.Cleanup();drone.Dispose();
         UnityEngine.Object.DestroyImmediate(mesh);
         UnityEngine.Object.DestroyImmediate(paint);
         UnityEngine.Object.DestroyImmediate(palette);

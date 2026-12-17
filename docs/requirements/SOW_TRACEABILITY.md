@@ -152,3 +152,7 @@ Partial. In Unity 6.7 on Mac, four vehicles were placed on the bundled elevation
 ### 18 December 2026 · §4.4-A 3D layout preview
 
 Partial. Unity 6.7 on Mac displayed D1–D4 over the bundled Luxembourg grid in [Demo 3D](../SCENARIO_BUILDER.md). At true scale, Step advanced 20 ms. Start and Pause reached 0.90 s with D4 at 352.12 m and 74.87% charge. Reset and Relief ×24 restored the initial display of 352.00 m and 75%. The suite passed 90 C# checks and 34 Python tests, including checks of all four initial positions and battery values. The Editor projects symbols over a terrain mesh using sample physics. Driving the JSBSim fleet from this layout remains open.
+
+### 18 December 2026 · §4.4-A live F450 scenario preview
+
+Partial. Unity 6.7 on Mac displayed four selectable 3D models in [the scenario builder](../SCENARIO_BUILDER.md) and logged 1,476 common frames from four JSBSim 1.3.1 processes. D4 rose from 352.00 m to 373.45 m at playback time 5.00 s. Reset followed by Step showed 352.00 m at 0.02 s. The live suite passed 96 C# checks and 34 Python tests. The saved placements anchor relative motion in Unity. Simulator initialization from the layout and battery coupling remain open.

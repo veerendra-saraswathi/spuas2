@@ -13,6 +13,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
     Grid grid;
     SpuasScenarioView scene;
     bool threeD;
+    ScenarioFlight flight;
     Texture2D map;
     Layout layout;
     SampleFleet preview;
@@ -30,7 +31,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         w.Show();
     }
     void OnEnable(){Try(()=>Terrain(Demo));}
-    void OnDisable(){scene?.Dispose();scene=null;if(map)DestroyImmediate(map);running=false;}
+    void OnDisable(){StopFlight();scene?.Dispose();scene=null;if(map)DestroyImmediate(map);running=false;}
     void Try(Action action){
         try{error=null;action();}
         catch(Exception ex) when(ex is IOException || ex is FormatException || ex is ArgumentException || ex is UnauthorizedAccessException)
@@ -55,7 +56,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         grid=g;source=Path.GetFileName(path);
         layout=new Layout(stamp,g.values);saved=null;selected=-1;Changed(false);
     }
-    void Changed(bool modified=true){dirty=modified;preview=null;running=false;accumulator=0;Repaint();}
+    void Changed(bool modified=true){StopFlight();dirty=modified;preview=null;running=false;accumulator=0;Repaint();}
     void Save(){
         Directory.CreateDirectory(Folder);
         string dest=Path.Combine(Folder,"layout-"+Guid.NewGuid().ToString("N")+".csv");
@@ -72,7 +73,38 @@ public sealed class SpuasScenarioWindow : EditorWindow
         Debug.Log($"SPUAS scenario | reloaded {layout.Count} objects | {file}");
     }
     Vec Ground(int cell)=>Layout.CellPosition(cell,grid.width,grid.height,grid.step,grid.south,grid.values[cell]);
+    void StopFlight(){
+        flight?.Dispose();flight=null;running=false;accumulator=0;
+    }
+    void BeginFlight(){
+        StopFlight();error=null;
+        try{
+            flight=new ScenarioFlight(layout,Ground);
+            flight.Start(Path.GetFullPath(Path.Combine(Application.dataPath,"../../.venv-jsb/bin/python")));
+            last=EditorApplication.timeSinceStartup;running=true;
+        }catch(Exception ex){StopFlight();error=ex.Message;}
+    }
     void Update(){
+        if(flight!=null){
+            try{
+                if(!flight.Complete){
+                    flight.Poll();
+                    if(flight.Complete)Debug.Log($"SPUAS scenario | {layout.Count} JSBSim streams | {flight.Available} common frames");
+                    Repaint();
+                }
+                if(running){
+                    double time=EditorApplication.timeSinceStartup;
+                    accumulator+=Math.Min(.25,time-last);last=time;
+                    while(accumulator>=.02){
+                        if(!flight.Step()){accumulator=0;break;}
+                        accumulator-=.02;
+                    }
+                    if(flight.Ended)running=false;
+                    Repaint();
+                }
+            }catch(Exception ex){StopFlight();error=ex.Message;Repaint();}
+            return;
+        }
         if(!running)return;
         double now=EditorApplication.timeSinceStartup;
         accumulator+=Math.Min(.25,now-last);last=now;
@@ -103,6 +135,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         if(layout==null)return;
         using(new EditorGUILayout.HorizontalScope()){
             threeD=GUILayout.Toolbar(threeD?1:0,new[]{"2D placement","3D preview"},GUILayout.Width(220))==1;
+            if(!threeD&&flight!=null)StopFlight();
             GUILayout.Label($"{source}   /   {grid.width} × {grid.height}",EditorStyles.boldLabel);
         }
         using(new EditorGUILayout.HorizontalScope()){
@@ -111,7 +144,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
             if(threeD){
                 scene??=new SpuasScenarioView(grid,Ground);
                 if(layout.Count>0)preview??=layout.Preview(Ground);
-                int next=scene.Draw(area,layout,preview,selected);
+                int next=scene.Draw(area,layout,preview,selected,flight);
                 if(next!=selected){selected=next;Repaint();}
             }else DrawMap(area);
             using(new EditorGUILayout.VerticalScope(GUILayout.Width(250))){
@@ -137,6 +170,32 @@ public sealed class SpuasScenarioWindow : EditorWindow
             layout.Remove(selected);selected=Math.Min(selected,layout.Count-1);Changed();return;
         }
         GUILayout.Space(10);
+        if(threeD){
+            using(new EditorGUI.DisabledScope(layout.Count>ScenarioFlight.Limit)){
+                if(GUILayout.Button(flight==null?"Live JSBSim F450 (1–4)":"Stop JSBSim / return to sample")){
+                    if(flight==null)BeginFlight();else StopFlight();
+                }
+            }
+        }
+        if(flight!=null){
+            GUILayout.Label($"F450   /   {flight.Available} of 1476 frames",EditorStyles.boldLabel);
+            using(new EditorGUILayout.HorizontalScope()){
+                if(GUILayout.Button(running?"Pause":flight.Ended?"Replay":"Start")){
+                    if(flight.Ended)flight.Reset();
+                    running=!running;last=EditorApplication.timeSinceStartup;
+                }
+                using(new EditorGUI.DisabledScope(running||flight.Frame+1>=flight.Available))
+                    if(GUILayout.Button("Step"))flight.Step();
+                if(GUILayout.Button("Reset")){running=false;flight.Reset();accumulator=0;}
+            }
+            var pos=flight.Position(selected);
+            var pose=flight.Euler(selected);
+            GUILayout.Label($"{flight.Seconds:F2} s   /   {pos.Y:F2} m elevation");
+            GUILayout.Label($"Climb {flight.Climb(selected):F2} m/s   /   Roll {-pose.Z:F1}°");
+            GUILayout.Label($"Pitch {-pose.X:F1}°   /   Heading {pose.Y:F1}°");
+            GUILayout.Label("Stock launch relative to saved position. Charge is initial only. Pause holds playback.",EditorStyles.wordWrappedLabel);
+            return;
+        }
         GUILayout.Label("Sample physics",EditorStyles.boldLabel);
         using(new EditorGUILayout.HorizontalScope()){
             if(GUILayout.Button(running?"Pause":"Start")){
