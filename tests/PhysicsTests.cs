@@ -83,6 +83,15 @@ class PhysicsTests
         overlay.Set(1, Vector3.Zero, 0);
         Check(overlay.NearestM(0) == 0 && overlay.Percent(1) == 100, "restart and coincident positions");
         Reject<ArgumentOutOfRangeException>(() => overlay.Set(0, Vector3.Zero, float.NaN), "bad telemetry clock");
+        var plot = new PlotHistory(1476);
+        for (int i=0; i<1476; i++) plot.Append((25+i)/50f, 125, 10, 97, 85);
+        Check(plot.Count == 1476 && plot.Column(1475, 241) == 240, "full plot time axis");
+        Check(plot.Row(0,0,51,0,250)==25 && plot.Row(0,1,51,0,25)==20, "motion plot scales");
+        Check(plot.Row(0,2,51,95,100)==20 && plot.Row(0,3,51,84,86)==25, "battery and distance scales");
+        plot.Clear();
+        plot.Append(0.5f, -1, 40, 100, 85);
+        Check(plot.Count==1 && plot.Row(0,0,51,0,250)==0 && plot.Row(0,1,51,0,25)==50, "reset and bounds");
+        Reject<InvalidOperationException>(() => plot.Append(0.5f,0,0,0,0), "duplicate timestamp");
         Console.WriteLine(count + " checks passed");
     }
 }

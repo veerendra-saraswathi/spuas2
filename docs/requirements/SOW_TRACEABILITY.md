@@ -112,3 +112,14 @@ This partially addresses §§4.2–4.4 and 6. The preview uses independent sampl
 Mac Unity Editor, 1920×1080. The updated P4i run completed 5,904/5,904 samples. Unity reported 1,559 complete five-camera frames over 29.587001482 wall seconds (52.692 FPS calculated, 52.7 displayed). This is below 60 FPS. The functional PASS covers sample and camera completion only. The reference hardware benchmark remains open.
 
 D1–D4 ended at estimated battery levels of 97.00%, 96.50%, 96.00% and 95.50%. Nearest displayed distances were 85.00, 85.00, 85.12 and 85.12 m respectively. The [measurement definitions](../PHYSICS_API.md) cover the fixed loads and display offsets. Numeric readings partially cover §4.4. Live time-series plots remain open.
+
+### 18 December 2026 · §4.4 live plots
+
+The Mac Editor displayed all four D1 graphs during the stock four-drone run. The implementation stores all matched samples, reuses a texture and GUI styles, and disables HDR and occlusion culling for the five unlit views. See [plot scales and selection](../PHYSICS_API.md#live-graphs). Sensor-specific plots remain open. Standalone checks passed (40 C# and 33 Python). History reset was unit tested. The repeat used the Physics lab menu, leaving the in-panel restart action unverified.
+
+| 1920×1080 Mac Editor | Samples | Complete frames | Wall seconds | FPS |
+|---|---:|---:|---:|---:|
+| Graphs enabled | 5904/5904 | 1733 | 29.598187003 | 58.6 |
+| Graphs enabled, repeat | 5904/5904 | 1065 | 29.585700811 | 36.0 |
+
+Both rates reconcile with the frame counts. Neither meets 60 FPS. The variation prevents attributing a speedup to the rendering changes. Profile frame times under controlled load before claiming a gain.

@@ -120,6 +120,8 @@ namespace Spuas.Lab
                     var cam=cameras[i]=Node(names[i],transform,Vector3.zero).AddComponent<Camera>();
                     cam.clearFlags=CameraClearFlags.SolidColor;
                     cam.depth=100+i;
+                    // The five unlit views need neither HDR buffers nor occlusion queries.
+                    cam.allowHDR=false;cam.useOcclusionCulling=false;
                     cam.backgroundColor=new Color(.24f,.4f,.53f);
                     cam.cullingMask=1<<Layer; cam.farClipPlane=25000; cam.nearClipPlane=.1f;
                     cam.orthographic=i==0; cam.fieldOfView=48;
@@ -207,6 +209,37 @@ namespace Spuas.Lab
             mapPaint.mainTextureScale=shade?Vector2.one:new Vector2(241f/2850,241f/2700);
             mapPaint.mainTextureOffset=shade?Vector2.zero:new Vector2(1304.5f/2850,1244.5f/2700);
         }
+        const int PW=241, PH=51;
+        readonly PlotHistory[] history={new PlotHistory(Count),new PlotHistory(Count),new PlotHistory(Count),new PlotHistory(Count)};
+        readonly float[] low={0,0,95,84},high={250,25,100,86};
+        readonly string[] titles={"AGL  0–250 m","Speed  0–25 m/s","Est. battery  95–100%","Nearest (view)  84–86 m"};
+        readonly Color32[] pixels=new Color32[PW*PH*4];
+        Texture2D plots;
+        int plotted=-1, samplesDrawn;
+        GUIStyle label, small;
+        static float Speed(float[] data,int k){
+            float up=data[k+2],north=data[k+3],east=data[k+4];
+            return Mathf.Sqrt(up*up+north*north+east*east);
+        }
+        void RefreshPlots(int j){
+            var log=history[j];
+            if(plotted==j && (log.Count==samplesDrawn || (log.Count-samplesDrawn<5 && log.Count!=Count && !stopped)))return;
+            if(!plots)plots=new Texture2D(PW,PH*4,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp};
+            Array.Clear(pixels,0,pixels.Length);
+            Color32 tint=colors[j];
+            for(int m=0;m<4;m++){
+                int last=0;
+                for(int i=0;i<log.Count;i++){
+                    int x=log.Column(i,PW), row=log.Row(i,m,PH,low[m],high[m]);
+                    if(i==0)last=row;
+                    for(int y=Math.Max(0,Math.Min(last,row)-1);y<=Math.Min(PH-1,Math.Max(last,row)+1);y++)
+                        pixels[(m*PH+y)*PW+x]=tint;
+                    last=row;
+                }
+            }
+            plots.SetPixels32(pixels);plots.Apply(false,false);
+            plotted=j;samplesDrawn=log.Count;
+        }
         void Place(int j,int i){
             var track=fleet.tracks[j];
             double x=fleet.x[j]+track.east,z=fleet.z[j]+track.north;
@@ -215,6 +248,12 @@ namespace Spuas.Lab
             clearance[j]=y-grid.Height(x,z);
             Vector3 p=new Vector3((float)x,(float)(y-grid.h[GloGrid.Mid]),(float)z);
             readings.Set(j, new System.Numerics.Vector3(p.x,p.y,p.z), data[i*8]);
+            // Poll delivers all four positions in order before advancing to the next timestamp.
+            if(j==3)for(int n=0;n<4;n++){
+                var raw=fleet.feeds[n].Values;
+                int k=i*8;
+                history[n].Append(raw[k],raw[k+1],Speed(raw,k),readings.Percent(n),readings.NearestM(n));
+            }
             drones[j].position=p;
             trails[j].positionCount=i+1;
             trails[j].SetPosition(i,p);
@@ -248,6 +287,8 @@ namespace Spuas.Lab
         }
         void Launch(){
             StopStream(); fleet=null;
+            foreach(var log in history)log.Clear();
+            plotted=-1;
             frame=sets=seen=0;fps=0;lastFrame=-1;finishing=false;
             status="Starting";stopped=false;
             try{
@@ -307,12 +348,16 @@ namespace Spuas.Lab
             float w=Screen.width/sc,h=Screen.height/sc,y=.84f*h;
             var ink=new Color(.035f,.085f,.14f);
             var mint=new Color(.28f,.96f,.84f);
-            var style=new GUIStyle(GUI.skin.label){fontSize=16,fontStyle=FontStyle.Bold};
-            style.normal.textColor=Color.white;
+            if(label==null){
+                label=new GUIStyle(GUI.skin.label){fontSize=16,fontStyle=FontStyle.Bold};
+                label.normal.textColor=Color.white;
+                small=new GUIStyle(label){fontSize=12};
+            }
             void Box(float x,float top,float a,float b,Color tint){
                 GUI.color=tint;GUI.DrawTexture(new Rect(x,top,a,b),Texture2D.whiteTexture);GUI.color=Color.white;
             }
-            void Txt(float x,float top,string msg)=>GUI.Label(new Rect(x,top,620,26),msg,style);
+            void Txt(float x,float top,string msg)=>GUI.Label(new Rect(x,top,620,26),msg,label);
+            if(Event.current.type==EventType.Repaint){
             Box(w*.5f-1,0,2,y,ink);Box(w*.75f-1,0,2,y,ink);Box(w*.5f,y/2-1,w*.5f,2,ink);
             for(int i=0;i<5;i++){
                 var c=cameras[i];var r=c.rect;
@@ -325,8 +370,8 @@ namespace Spuas.Lab
                 Box(x,t,244,28,ink);Box(x,t,4,28,i==0?mint:colors[i-1]);Txt(x+9,t,caption);
                 if(i>0 && fleet.Matched>0){
                     int j=i-1;
-                    float speed=Mathf.Sqrt(V(j,2)*V(j,2)+V(j,3)*V(j,3)+V(j,4)*V(j,4));
-                    float bottom=(1-r.y)*h-61;
+                    float speed=Speed(fleet.feeds[j].Values,frame*8);
+                    float bottom=(1-r.y)*h-61-(main==i?126:0);
                     Box(x,bottom,244,54,ink);
                     Box(x,bottom,4,54,colors[j]);
                     Txt(x+9,bottom+1,$"Est. {readings.Percent(j):F2}%   {speed:F1} m/s");
@@ -340,9 +385,26 @@ namespace Spuas.Lab
                     Box(u-16,v-12,32,25,ink);Box(u-16,v+12,32,3,colors[j]);Txt(u-12,v-13,names[j+1]);
                 }
             }
+            if(fleet.Matched>0){
+                int selected=Math.Max(0,main-1);
+                RefreshPlots(selected);
+                float span=w*.5f-16,top=y-125,cell=span*.5f;
+                Box(8,top,span,120,ink);
+                Box(8,top,4,120,colors[selected]);
+                GUI.Label(new Rect(18,top,span-20,21),$"D{selected+1}    /    Simulation time    0–30 s",small);
+                for(int m=0;m<4;m++){
+                    float x=18+(m%2)*cell,t=top+19+(m/2)*49;
+                    GUI.Label(new Rect(x,t,cell-16,19),titles[m],small);
+                    var area=new Rect(x,t+19,cell-18,26);
+                    Box(x,t+19,area.width,26,new Color(.08f,.16f,.23f));
+                    Box(x,t+32,area.width,1,new Color(.2f,.3f,.37f));
+                    GUI.DrawTextureWithTexCoords(area,plots,new Rect(0,(m*PH+.5f)/(4*PH),1,(PH-1f)/(4*PH)));
+                }
+            }
             Box(0,y,w,h-y,ink);Box(0,y,w*fleet.Matched/Count,3,mint);
             Txt(14,y+10,$"{status}    {V(0,0):F2} s    {4*fleet.Matched}/5904 samples    {sets} frames    {(fps>0?fps.ToString("F1")+" FPS":"")}");
             Txt(14,y+48,"Four stock F450 runs   /   Local offsets   /   Visual terrain only");
+            }
             int next=GUI.Toolbar(new Rect(w-420,y+10,408,31),main,names);
             if(next!=main){main=next;View();}
             if(GUI.Button(new Rect(w-420,y+48,132,31),shade?"Show Terra":"Show relief")){shade=!shade;PaintSurface();}
@@ -350,6 +412,6 @@ namespace Spuas.Lab
             if(!stopped && GUI.Button(new Rect(w-144,y+48,132,31),"Stop")){StopStream();status="Stopped";}
             GUI.matrix=old;GUI.color=color;
         }
-        void OnDestroy(){StopStream(); foreach(var m in levels)if(m)Destroy(m);if(relief)Destroy(relief); if(photo)Destroy(photo); foreach(var m in materials)if(m)Destroy(m);}
+        void OnDestroy(){StopStream(); if(plots)Destroy(plots); foreach(var m in levels)if(m)Destroy(m);if(relief)Destroy(relief); if(photo)Destroy(photo); foreach(var m in materials)if(m)Destroy(m);}
     }
 }

@@ -28,3 +28,9 @@ Each vehicle runs its own sample models. Four vertical force settings repeat acr
 Use **Tools → SPUAS → Physics lab → Fleet views (4 drones)** with the local JSBSim environment and the three external assets in the installation manifest. Each camera shows speed from the magnitude of the JSBSim velocity vector. The estimated battery percentage uses the ConstantLoad plug-in with a 10 Wh initial energy and illustrative loads of 36, 42, 48 and 54 W. It evaluates elapsed simulation time from zero, including the first half-second before the first sample. This value does not control the aircraft.
 
 Nearest (view) measures the shortest 3D distance to another displayed drone, including local offsets and height differences. The four runs use the same stock scenario. These distances do not demonstrate independent coordination or collision avoidance.
+
+### Live graphs
+
+Fleet view charts D1. Select D1–D4 to show that vehicle's full history and enlarge its camera. New run clears all four histories. The shared 0–30 s axis starts receiving samples at 0.5 s. The plots use fixed ranges for this stock scenario. Values outside the labelled ranges clamp to the chart edge. Read numeric labels for exact values.
+
+The display uses JSBSim altitude above ground and speed, estimated remaining charge and the nearest displayed distance. A nearly horizontal distance trace is expected for these offset copies. The graph texture refreshes after five new samples, on selection changes and at completion. All 1,476 matched samples per vehicle are retained in memory through the end of the run.
