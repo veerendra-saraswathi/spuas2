@@ -140,3 +140,7 @@ The same run counted 611 five-camera frames in 29.573602464 wall seconds at 1920
 | Repeat | 15.9 | 27.44 | 92.88 | 2089.52 | 449/457 | 24–26% |
 
 Both exports matched the prior 5,904-row digest. The render window begins on receipt of the first matched batch, so delayed initial delivery can shorten the measured window. Polling and graph refresh together consumed 1.22% and 1.02% of the measured windows. The system limits decreased alongside throughput, but the data cannot establish a thermal cause or isolate GPU and Editor delays. Neither trial meets 60 FPS. Repeat after power limits recover, with CPU and GPU profiling, before attributing the difference to software changes.
+
+### 18 December 2026 · §4.5-B mission import preview
+
+Partial. The Unity 6.7 Editor opened a [four-waypoint WPL 110 fixture](../examples/preview-mission.txt). Selecting row 2 highlighted the matching point at 30 m relative to home. The [supported subset](../MISSION_IMPORT.md) includes command 16 and frames 0, 3 and 10. Sixteen new C# checks cover valid and rejected input. The full run passed 63 C# checks and 34 Python tests. The preview remains separate from simulation execution. A representative external Mission Planner export has not been verified.

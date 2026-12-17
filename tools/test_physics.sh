@@ -14,6 +14,6 @@ api="$tmp/Spuas.PhysicsApi.dll"
 samples="$tmp/Spuas.PhysicsSamples.dll"
 compile -target:library -out:"$api" "$pkg/Physics.cs"
 compile -target:library -out:"$samples" -r:"$api" "$pkg.samples/"*.cs
-compile -target:exe -out:"$tmp/tests.dll" -r:"$api" -r:"$samples" tests/PhysicsTests.cs
+compile -target:exe -out:"$tmp/tests.dll" -r:"$api" -r:"$samples" tests/PhysicsTests.cs tests/MissionTests.cs SPUAS-Terrain-Check/Assets/SpuasMission.cs
 printf '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"%s"}}}' "$(basename "${runtime[0]}")" > "$tmp/tests.runtimeconfig.json"
 "$sdk/dotnet" "$tmp/tests.dll"

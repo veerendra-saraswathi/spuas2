@@ -108,6 +108,7 @@ class PhysicsTests
             Check(doc.RootElement.GetProperty("samples").GetArrayLength()==4, "valid JSON fleet");
             Check(export.Save(temp.FullName)!=dir, "preserve earlier runs");
         } finally { temp.Delete(true); }
+        MissionTests.Run(Check);
         Console.WriteLine(count + " checks passed");
     }
 }
