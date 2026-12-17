@@ -156,3 +156,7 @@ Partial. Unity 6.7 on Mac displayed D1–D4 over the bundled Luxembourg grid in 
 ### 18 December 2026 · §4.4-A live F450 scenario preview
 
 Partial. Unity 6.7 on Mac displayed four selectable 3D models in [the scenario builder](../SCENARIO_BUILDER.md) and logged 1,476 common frames from four JSBSim 1.3.1 processes. D4 rose from 352.00 m to 373.45 m at playback time 5.00 s. Reset followed by Step showed 352.00 m at 0.02 s. The live suite passed 96 C# checks and 34 Python tests. The saved placements anchor relative motion in Unity. Simulator initialization from the layout and battery coupling remain open.
+
+### 18 December 2026 · §4.4-A geographic initialization
+
+Partial. Four independent JSBSim F450 models reported the expected Luxembourg cell centres and starting elevations of 440, 440, 381 and 352 m. The live run passed 103 C# checks including initial position, rejection of a mismatched location and energy draw. All 34 Python tests passed. Unity reset D4 to 49.6208333° N, 6.0958333° E, 352.00 m and 75.00%. At 0.62 s the ideal charge estimate was 74.57%. The [builder guide](../SCENARIO_BUILDER.md) describes the fixed climb settings, constant local terrain elevation and limits of the energy estimate.

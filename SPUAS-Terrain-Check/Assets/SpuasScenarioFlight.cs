@@ -4,28 +4,36 @@ using Spuas.Lab;
 
 namespace Spuas.Scenarios
 {
-    // Independent stock runs share a playback clock. The first valid pose
-    // defines the local origin for each saved placement.
+    // Project reported geodetic positions onto the same local grid as the builder.
     public sealed class ScenarioFlight : IDisposable
     {
         public const int Limit=4;
         readonly F450Stream[] feeds;
         readonly Vector3[] starts;
-        readonly Vector3[] drift;
+        readonly double[] lat,lon;
+        readonly float[] charge;
+        readonly double eastScale;
         public int Frame {get;private set;}
         public int Available {get;private set;}
         public bool Complete {get;private set;}
         public bool Ended=>Frame==F450Stream.Count-1;
         public float Seconds=>Frame*.02f;
-        public ScenarioFlight(Layout layout,Func<int,Vector3> ground)
+        public ScenarioFlight(Layout layout,Func<int,Vector3> ground,int width,int height,double step,double south,double west)
         {
             if(layout.Count<1||layout.Count>Limit)throw new ArgumentException("Choose one to four vehicles");
             feeds=new F450Stream[layout.Count];
             starts=new Vector3[feeds.Length];
-            drift=new Vector3[feeds.Length];
+            lat=new double[feeds.Length];lon=new double[feeds.Length];charge=new float[feeds.Length];
+            eastScale=111195*Math.Cos((south+height*step/2)*Math.PI/180);
             for(int i=0;i<feeds.Length;i++){
-                feeds[i]=new F450Stream();
-                starts[i]=ground(layout[i].Cell)+Vector3.UnitY*layout[i].Height;
+                var entry=layout[i];
+                var cell=entry.Cell;
+                var surface=ground(cell);
+                starts[i]=surface+Vector3.UnitY*entry.Height;
+                lat[i]=south+(height-cell/width-.5)*step;
+                lon[i]=west+(cell%width+.5)*step;
+                charge[i]=entry.Percent;
+                feeds[i]=new F450Stream(lat[i],lon[i],surface.Y,starts[i].Y);
             }
         }
         public void Start(string python){
@@ -45,20 +53,22 @@ namespace Spuas.Scenarios
             Available=ready;
             if(done){Complete=true;Dispose();}
         }
-        public void Reset(){Frame=0;Array.Clear(drift,0,drift.Length);}
+        public void Reset()=>Frame=0;
         public bool Step(){
             if(Frame+1>=Available)return false;
             Frame++;
-            for(int i=0;i<feeds.Length;i++){
-                var a=feeds[i].Values;
-                int k=Frame*8;
-                drift[i].X+=(a[k+4]+a[k-4])*.01f;
-                drift[i].Z+=(a[k+3]+a[k-5])*.01f;
-                drift[i].Y=a[k+1]-a[1];
-            }
             return true;
         }
-        public Vector3 Position(int i)=>starts[i]+drift[i];
+        public double Latitude(int i)=>Available==0?lat[i]:feeds[i].Latitude[Frame];
+        public double Longitude(int i)=>Available==0?lon[i]:feeds[i].Longitude[Frame];
+        public float EstimatedPercent(int i)=>Available==0?charge[i]:
+            Math.Max(0,charge[i]-100*feeds[i].UsedWh[Frame]/Spuas.PhysicsSamples.SampleFleet.CapacityWh);
+        public Vector3 Position(int i){
+            if(Available==0)return starts[i];
+            double delta=Math.IEEERemainder(Longitude(i)-lon[i],360);
+            return new Vector3(starts[i].X+(float)(delta*eastScale),feeds[i].Values[Frame*8+1],
+                starts[i].Z+(float)((Latitude(i)-lat[i])*111195));
+        }
         public Vector3 Euler(int i){
             if(Available==0)return Vector3.Zero;
             var a=feeds[i].Values;

@@ -17,28 +17,41 @@ static class ScenarioTests
         var fingerprint=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(gridFile)));
         var demo=new Layout(fingerprint,data.ToArray()).Decode(System.IO.File.ReadAllText("scenarios/luxembourg-demo.csv"));
         Vector3 Cell(int cell)=>Layout.CellPosition(cell,95,90,1.0/120,49.44166666666666,data[cell]);
-        using(var flight=new ScenarioFlight(demo,Cell)){
+        ScenarioFlight NewFlight()=>new ScenarioFlight(demo,Cell,95,90,1.0/120,49.44166666666666,5.741666666666666);
+        double[] latitudes={50.00416666667,49.8375,49.7875,49.62083333333};
+        double[] longitudes={5.97916666667,5.92916666667,6.20416666667,6.09583333333};
+        int[] altitudes={440,440,381,352};
+        using(var flight=NewFlight()){
+            bool rejected=false;
+            try{flight.Feed(0).Accept("0,440,0,0,0,0,0,0,44,-93,0");}
+            catch(FormatException){rejected=true;}
+            check(rejected,"reject incorrect simulator location");
             for(int i=0;i<4;i++){
-                flight.Feed(i).Accept("0.5,1,0,0,0,0,0,0");
-                if(i<3)flight.Feed(i).Accept("0.52,2,3,4,6,7,8,9");
+                flight.Feed(i).Accept(FormattableString.Invariant($"0,{altitudes[i]},0,0,0,0,0,0,{latitudes[i]},{longitudes[i]},0"));
+                if(i<3)flight.Feed(i).Accept(FormattableString.Invariant($"0.02,441,3,4,6,7,8,9,{latitudes[i]+.00001},{longitudes[i]+.00001},.1"));
             }
             flight.Poll();
             check(flight.Available==1&&!flight.Step(),"slowest stream gates playback");
-            flight.Feed(3).Accept("0.52,4,5,0,0,1,2,3");
+            flight.Feed(3).Accept("0.02,355,5,0,0,1,2,3,49.62083333,6.09583333,.2");
             flight.Poll();
             var origin=flight.Position(0);
-            check(flight.Step()&&flight.Position(3).Y==355,"relative altitude per vehicle");
-            check(Vector3.Distance(flight.Position(0)-origin,new Vector3(.06f,1,.04f))<.003f,"east and north integration");
+            check(flight.Step()&&flight.Position(3).Y==355,"absolute altitude per vehicle");
+            check(Vector3.Distance(flight.Position(0)-origin,new Vector3(.7175f,1,1.11195f))<.003f,"geographic displacement");
+            check(flight.EstimatedPercent(0)==99&&flight.EstimatedPercent(3)==73,"vehicle energy estimates");
             check(flight.Euler(3)==new Vector3(-2,3,-1)&&flight.Climb(3)==5,"Unity attitude and climb");
             flight.Reset();
             check(flight.Frame==0&&flight.Position(0)==origin&&flight.Position(3).Y==352,"rewind all tracks");
         }
         if(Environment.GetEnvironmentVariable("SPUAS_LIVE_TEST")=="1"){
-            using var live=new ScenarioFlight(demo,Cell);
+            using var live=NewFlight();
             live.Start(System.IO.Path.GetFullPath(".venv-jsb/bin/python"));
             while(!live.Complete){live.Poll();System.Threading.Thread.Sleep(20);}
+            for(int i=0;i<4;i++)
+                check(Math.Abs(live.Latitude(i)-latitudes[i])<1e-7&&Math.Abs(live.Longitude(i)-longitudes[i])<1e-7&&
+                    Math.Abs(live.Position(i).Y-altitudes[i])<.01,"live geodetic start D"+(i+1));
             float peak=0;
             while(live.Step())peak=Math.Max(peak,live.Position(3).Y-352);
+            check(live.EstimatedPercent(3)>0&&live.EstimatedPercent(3)<75,"live energy draw");
             check(live.Ended&&live.Available==1476&&peak>0.1f,"four live JSBSim streams completed and moved");
         }
         var initial=demo.Preview(Cell);

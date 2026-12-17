@@ -79,7 +79,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
     void BeginFlight(){
         StopFlight();error=null;
         try{
-            flight=new ScenarioFlight(layout,Ground);
+            flight=new ScenarioFlight(layout,Ground,grid.width,grid.height,grid.step,grid.south,grid.west);
             flight.Start(Path.GetFullPath(Path.Combine(Application.dataPath,"../../.venv-jsb/bin/python")));
             last=EditorApplication.timeSinceStartup;running=true;
         }catch(Exception ex){StopFlight();error=ex.Message;}
@@ -193,7 +193,9 @@ public sealed class SpuasScenarioWindow : EditorWindow
             GUILayout.Label($"{flight.Seconds:F2} s   /   {pos.Y:F2} m elevation");
             GUILayout.Label($"Climb {flight.Climb(selected):F2} m/s   /   Roll {-pose.Z:F1}°");
             GUILayout.Label($"Pitch {-pose.X:F1}°   /   Heading {pose.Y:F1}°");
-            GUILayout.Label("Stock launch relative to saved position. Charge is initial only. Pause holds playback.",EditorStyles.wordWrappedLabel);
+            GUILayout.Label($"{flight.Latitude(selected):F7}°, {flight.Longitude(selected):F7}°");
+            GUILayout.Label($"Est. charge {flight.EstimatedPercent(selected):F2}%  /  10 Wh ideal");
+            GUILayout.Label("Pause holds playback. Charge does not limit thrust.",EditorStyles.wordWrappedLabel);
             return;
         }
         GUILayout.Label("Sample physics",EditorStyles.boldLabel);

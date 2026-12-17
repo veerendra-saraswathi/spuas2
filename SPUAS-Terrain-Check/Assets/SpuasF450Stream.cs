@@ -9,6 +9,17 @@ namespace Spuas.Lab
     {
         public const int Count=1476;
         public readonly float[] Values=new float[Count*8];
+        internal readonly double[] Latitude,Longitude;
+        internal readonly float[] UsedWh;
+        readonly string arguments="";
+        readonly double lat,lon,elevation;
+        bool Geographic=>Latitude!=null;
+        public F450Stream(){}
+        internal F450Stream(double latitude,double longitude,double terrain,double altitude){
+            lat=latitude;lon=longitude;elevation=altitude;
+            Latitude=new double[Count];Longitude=new double[Count];UsedWh=new float[Count];
+            arguments=FormattableString.Invariant($" {latitude:R} {longitude:R} {terrain:R} {altitude:R}");
+        }
         public int Received {get;private set;}
         public bool Complete {get;private set;}
         readonly ConcurrentQueue<string> queue=new ConcurrentQueue<string>();
@@ -20,7 +31,7 @@ namespace Spuas.Lab
         {
             if(!File.Exists(python))throw new FileNotFoundException("Missing JSBSim environment: "+python);
             var p=new Process();
-            p.StartInfo=new System.Diagnostics.ProcessStartInfo(python,"-I -u -"){
+            p.StartInfo=new System.Diagnostics.ProcessStartInfo(python,"-I -u -"+arguments){
                 UseShellExecute=false,RedirectStandardInput=true,RedirectStandardOutput=true,
                 RedirectStandardError=true,CreateNoWindow=true,WorkingDirectory=Path.GetTempPath()};
             p.OutputDataReceived+=(sender,e)=>{if(e.Data==null)eof=true;else queue.Enqueue(e.Data);};
@@ -28,20 +39,31 @@ namespace Spuas.Lab
             if(!p.Start())throw new IOException("Unable to start Python");
             process=p; watch.Start();
             p.BeginOutputReadLine(); p.BeginErrorReadLine();
-            using(var input=p.StandardInput)input.Write(Script);
+            using(var input=p.StandardInput)input.Write(Header+(Geographic?Placed:Stock));
         }
         public void Accept(string line)
         {
             var parts=line.Split(',');
-            if(parts.Length!=8||Received>=Count)throw new FormatException("Unexpected frame size or count");
+            if(parts.Length!=(Geographic?11:8)||Received>=Count)throw new FormatException("Unexpected frame size or count");
             int k=Received*8;
             for(int j=0;j<8;j++){
                 float v=float.Parse(parts[j],NumberStyles.Float,CultureInfo.InvariantCulture);
                 if(float.IsNaN(v)||float.IsInfinity(v))throw new FormatException("Nonfinite telemetry");
                 Values[k+j]=v;
             }
-            if(Math.Abs(Values[k]-(.5+.02*Received))>.0001)
+            if(Math.Abs(Values[k]-((Geographic?0:.5)+.02*Received))>.0001)
                 throw new FormatException("Missing or out-of-order frame "+Received);
+            if(Geographic){
+                double Read(int i)=>double.Parse(parts[i],NumberStyles.Float,CultureInfo.InvariantCulture);
+                double y=Read(8),x=Read(9),wh=Read(10);
+                if(!(Math.Abs(y)<=90&&Math.Abs(x)<=180&&wh>=0&&wh<=float.MaxValue)
+                    ||(Received>0&&(float)wh<UsedWh[Received-1]))
+                    throw new FormatException("Invalid geographic telemetry or energy");
+                if(Received==0&&(Math.Abs(y-lat)>1e-7||Math.Abs(x-lon)>1e-7||
+                    Math.Abs(Values[k+1]-elevation)>.01||wh!=0))
+                    throw new FormatException("JSBSim start differs from layout");
+                Latitude[Received]=y;Longitude[Received]=x;UsedWh[Received]=(float)wh;
+            }
             Received++;
         }
         public void Poll()
@@ -63,7 +85,7 @@ namespace Spuas.Lab
             try{if(!p.HasExited)p.Kill();}catch(InvalidOperationException){}
             finally{p.Dispose();}
         }
-        const string Script=@"import os, sys, math, time, tempfile
+        const string Header=@"import os, sys, math, time, tempfile
 from pathlib import Path
 # Keep JSBSim's native console messages out of the telemetry channel.
 pipe=os.fdopen(os.dup(1),'w',buffering=1)
@@ -76,7 +98,39 @@ with tempfile.TemporaryDirectory(prefix='spuas4c-') as folder:
     sim=jsbsim.FGFDMExec(None)
     sim.set_debug_level(0)
     sim.set_output_path(folder)
-    scenario=Path(jsbsim.get_default_root_dir())/'scripts/Test_F450_Launch.xml'
+";
+        const string Placed=@"    lat,lon,ground,altitude=map(float,sys.argv[1:])
+    if not sim.load_model('F450'): raise RuntimeError('F450 model missing')
+    sim.disable_output()
+    sim.set_dt(.002)
+    sim['ic/terrain-elevation-ft']=ground/.3048
+    sim['ic/h-sl-ft']=altitude/.3048
+    sim['ic/lat-geod-deg']=lat
+    sim['ic/long-gc-deg']=lon
+    sim['ic/psi-true-deg']=90
+    if not sim.run_ic(): raise RuntimeError('Geographic initialization failed')
+    sim['fcs/ScasEngage']=1
+    sim['fcs/throttle-cmd-norm']=.49
+    engines=['propulsion/engine'+suffix+'/power-hp' for suffix in ('','[1]','[2]','[3]')]
+    used=0
+    start=time.monotonic()
+    for frame in range(1476):
+        if frame:
+            time.sleep(max(0,start+frame*.02-time.monotonic()))
+            for _ in range(10):
+                if not sim.run(): raise RuntimeError('F450 stopped early')
+                for key in engines:
+                    hp=sim[key]
+                    if not math.isfinite(hp): raise ValueError('Invalid motor power')
+                    used+=max(0,hp)*745.699872*.002/3600
+        row=[sim.get_sim_time(),sim['position/h-sl-meters'],-sim['velocities/v-down-fps']*.3048,
+             sim['velocities/v-north-fps']*.3048,sim['velocities/v-east-fps']*.3048]
+        row.extend(math.degrees(sim['attitude/'+key+'-rad']) for key in ('phi','theta','psi'))
+        row.extend([sim['position/lat-geod-deg'],sim['position/long-gc-deg'],used])
+        print(','.join(map(str,row)),file=pipe,flush=True)
+    del sim
+";
+        const string Stock=@"    scenario=Path(jsbsim.get_default_root_dir())/'scripts/Test_F450_Launch.xml'
     if not sim.load_script(str(scenario)): raise RuntimeError('F450 scenario missing')
     sim.disable_output()
     if not sim.run_ic(): raise RuntimeError('Initial conditions failed')
