@@ -79,28 +79,62 @@ def crop(im):
     return np.asarray(im.crop((left,top,left+WIDTH,top+HEIGHT)),dtype=float)
 
 
+def validate(inside,values):
+    keep=inside & np.isfinite(values) & (values>=-500) & (values<=9000)
+    count=int(keep.sum())
+    total=int(inside.sum())
+    lat=NORTH-(np.arange(HEIGHT)+.5)*STEP
+    north=lat>35.7
+    expected=int(inside[north].sum())
+    present=int(keep[north].sum())
+    top=lat[keep.any(axis=1)].max() if count else float("nan")
+    print(f"Elevation coverage: {count}/{total} ({count/max(total,1):.2%})")
+    print(f"Beyond previous 35.7 N grid: {present}/{expected} | above 37 N: {keep[lat>37].sum()} | top cell: {top:.4f} N")
+    errors=[]
+    if count<140000: errors.append("fewer than 140000 valid cells")
+    if count<.94*total: errors.append("overall coverage below 94%")
+    if expected<100 or present<.94*expected: errors.append("insufficient northern coverage beyond 35.7 N")
+    if count and top<36.9: errors.append("northern edge below 36.9 N")
+    if errors:
+        raise ValueError("; ".join(errors)+". Existing maps untouched.")
+    return keep
+
+
 def main():
     if len(sys.argv)==3:
         outline=json.loads(Path(sys.argv[1]).read_bytes())
         raw=Path(sys.argv[2]).read_bytes()
     else:
-        try:
-            outline=json.loads(read(BORDER))
-        except (OSError,ValueError):
-            outline=json.loads(read("https://cdn.jsdelivr.net/gh/datameet/maps@master/Country/india-composite.geojson"))
-        raw=read(DEM)
+        cache=Path("results/india-inputs")
+        cache.mkdir(parents=True,exist_ok=True)
+        border=cache/"india-composite.geojson"
+        archive=cache/"wc2.1_2.5m_elev.zip"
+        if border.exists():
+            outline=json.loads(border.read_bytes())
+        else:
+            try:
+                blob=read(BORDER)
+                outline=json.loads(blob)
+            except (OSError,ValueError):
+                blob=read("https://cdn.jsdelivr.net/gh/datameet/maps@master/Country/india-composite.geojson")
+                outline=json.loads(blob)
+            border.write_bytes(blob)
+        if archive.exists() and zipfile.is_zipfile(archive):
+            raw=archive.read_bytes()
+        else:
+            raw=read(DEM)
+            if not zipfile.is_zipfile(io.BytesIO(raw)):
+                raise ValueError("Expected WorldClim ZIP")
+            archive.write_bytes(raw)
     inside=mask(outline)
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         name=next(n for n in z.namelist() if n.lower().endswith("elev.tif"))
         with Image.open(io.BytesIO(z.read(name))) as im:
             values=crop(im)
-    keep=inside & np.isfinite(values) & (values>=-500) & (values<=9000)
-    north=keep[:48].sum()
-    if keep.sum()<140000 or north<100 or keep.sum()<.94*inside.sum():
-        raise ValueError("Coverage check failed. Existing maps untouched.")
+    keep=validate(inside,values)
     path=Path("results/India-Composite.asc")
     write_grid(path,(np.where(keep,np.rint(values),-32768),WEST,NORTH-HEIGHT*STEP,STEP))
-    print("Valid cells:",keep.sum(),"North of 37 degrees:",north)
+    print("Valid cells:",keep.sum())
 
 
 if __name__=="__main__":
