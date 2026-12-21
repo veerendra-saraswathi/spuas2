@@ -23,3 +23,24 @@ The builder initializes JSBSim with the saved cell centre, terrain elevation and
 Estimated charge starts at the saved percentage of an ideal 10 Wh pack. The builder integrates positive engine power across all four motors at 500 Hz. This estimate excludes electrical losses and auxiliary loads. It does not constrain thrust, even at zero charge.
 
 Run `SPUAS_LIVE_TEST=1 bash tools/test_physics.sh` from the repository root to include a full four-process run.
+
+## Fleet telemetry (M2)
+
+Choose **Demo 3D**, then **Live JSBSim F450 (1–4)**. Demo 3D loads
+luxembourg-profiles.csv (Takeoff, Hover, Climb, Land). This supersedes the
+single climb demonstration described above. Version 2 adds the profile
+column. Version 1 layouts still load as Climb.
+
+Switch between **3D preview** and **Telemetry** during the same run.
+Select a row to highlight that vehicle. Pause, step, reset and replay
+share the same clock. Each graph rescales to the displayed history.
+Height is relative to the initial cell. Speed includes north, east and
+vertical velocity. Nearest distance is Euclidean in the local grid with
+true vertical scale. The table uses kilometres and the plot uses metres.
+A single vehicle has no neighbour. Estimated charge assumes an ideal pack.
+
+**Export CSV** saves synchronized frames from zero through the current
+playback position, ordered by time then vehicle. At 29.50 s four vehicles
+give 5,904 data rows plus a header. The nearest ID and distance are empty
+for one vehicle. Coordinates are geodetic degrees. Orientation is the
+simulator's roll, pitch and heading in degrees. Contact is a gear flag.

@@ -40,7 +40,18 @@ static class ScenarioTests
             check(flight.EstimatedPercent(0)==99&&flight.EstimatedPercent(3)==73,"vehicle energy estimates");
             check(flight.Euler(3)==new Vector3(-2,3,-1)&&flight.Climb(3)==5,"Unity attitude and climb");
             check(flight.Contact(3)&&!flight.Contact(0),"contact per vehicle");
+            var sample=flight.Log.Read(1,0);
+            check(Math.Abs(sample.Speed-Math.Sqrt(61))<.001 && sample.Climb==3 && sample.AboveCell==demo[0].Height+1,"speed and height");
+            check(sample.Charge==99 && sample.Nearest>0 && sample.Peer!=0,"nearest and charge");
+            var csv=new System.IO.StringWriter();
+            flight.Log.Export(csv);
+            var linesOut=csv.ToString().Trim().Split('\n');
+            check(linesOut.Length==9 && linesOut[8].StartsWith("0.02,D4,") &&
+                linesOut[8].Split(',').Length==17,"synchronized export");
             flight.Reset();
+            csv.GetStringBuilder().Clear();
+            flight.Log.Export(csv);
+            check(csv.ToString().Trim().Split('\n').Length==5,"rewound export excludes future frames");
             check(!flight.Contact(3),"contact rewinds");
             check(flight.Frame==0&&flight.Position(0)==origin&&flight.Position(3).Y==352,"rewind all tracks");
         }
@@ -62,6 +73,22 @@ static class ScenarioTests
             profiles[1].Profile==FlightProfile.Hover && profiles[2].Profile==FlightProfile.Climb &&
             profiles[3].Profile==FlightProfile.Land,"load four profiles");
         check(profiles.Decode(profiles.Encode()).Encode()==profiles.Encode(),"profile round trip");
+        if(Environment.GetEnvironmentVariable("SPUAS_LIVE_TEST")=="1"){
+            using var run=new ScenarioFlight(profiles,Cell,95,90,1.0/120,49.44166666666666,5.741666666666666);
+            run.Start(System.IO.Path.GetFullPath(".venv-jsb/bin/python"));
+            while(!run.Complete){run.Poll();System.Threading.Thread.Sleep(20);}
+            while(run.Step()){}
+            var textLog=new System.IO.StringWriter();
+            run.Log.Export(textLog);
+            var records=textLog.ToString().Trim().Split('\n');
+            check(run.Ended&&records.Length==5905,"four profiles, 5904 rows");
+            check(records[5904].StartsWith("29.50,D4,Land,"),"last profile exported");
+            for(int i=0;i<4;i++){
+                var final=run.Log.Read(run.Frame,i);
+                check(final.Charge<=profiles[i].Percent && final.Nearest>0 && final.Speed>=0,"profile telemetry D"+(i+1));
+                Console.WriteLine($"D{i+1} final height {final.AboveCell:F2} m, charge {final.Charge:F2}%, contact {run.Contact(i)}");
+            }
+        }
         var initial=demo.Preview(Cell);
         var expected=new[]{new Vector3(-11359.935f,440,20849.063f),new Vector3(-14947.283f,440,2316.563f),
             new Vector3(4783.131f,381,-3243.188f),new Vector3(-2989.457f,352,-21775.688f)};

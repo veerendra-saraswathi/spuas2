@@ -13,6 +13,7 @@ namespace Spuas.Scenarios
         readonly double[] lat,lon;
         readonly float[] charge;
         readonly double eastScale;
+        public FlightLog Log {get;}
         public int Frame {get;private set;}
         public int Available {get;private set;}
         public bool Complete {get;private set;}
@@ -21,6 +22,7 @@ namespace Spuas.Scenarios
         public ScenarioFlight(Layout layout,Func<int,Vector3> ground,int width,int height,double step,double south,double west)
         {
             if(layout.Count<1||layout.Count>Limit)throw new ArgumentException("Choose one to four vehicles");
+            Log=new FlightLog(this,layout);
             feeds=new F450Stream[layout.Count];
             starts=new Vector3[feeds.Length];
             lat=new double[feeds.Length];lon=new double[feeds.Length];charge=new float[feeds.Length];
@@ -62,12 +64,16 @@ namespace Spuas.Scenarios
         public double Latitude(int i)=>Available==0?lat[i]:feeds[i].Latitude[Frame];
         public double Longitude(int i)=>Available==0?lon[i]:feeds[i].Longitude[Frame];
         public float EstimatedPercent(int i)=>Available==0?charge[i]:
-            Math.Max(0,charge[i]-100*feeds[i].UsedWh[Frame]/Spuas.PhysicsSamples.SampleFleet.CapacityWh);
+            ChargeAt(i,Frame);
+        internal float ChargeAt(int i,int frame)=>Math.Max(0,charge[i]-100*feeds[i].UsedWh[frame]/Spuas.PhysicsSamples.SampleFleet.CapacityWh);
         public Vector3 Position(int i){
             if(Available==0)return starts[i];
-            double delta=Math.IEEERemainder(Longitude(i)-lon[i],360);
-            return new Vector3(starts[i].X+(float)(delta*eastScale),feeds[i].Values[Frame*8+1],
-                starts[i].Z+(float)((Latitude(i)-lat[i])*111195));
+            return PositionAt(i,Frame);
+        }
+        internal Vector3 PositionAt(int i,int frame){
+            double delta=Math.IEEERemainder(feeds[i].Longitude[frame]-lon[i],360);
+            return new Vector3(starts[i].X+(float)(delta*eastScale),feeds[i].Values[frame*8+1],
+                starts[i].Z+(float)((feeds[i].Latitude[frame]-lat[i])*111195));
         }
         public Vector3 Euler(int i){
             if(Available==0)return Vector3.Zero;

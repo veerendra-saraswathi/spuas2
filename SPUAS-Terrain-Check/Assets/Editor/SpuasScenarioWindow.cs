@@ -12,7 +12,15 @@ public sealed class SpuasScenarioWindow : EditorWindow
 {
     Grid grid;
     SpuasScenarioView scene;
-    bool threeD;
+    bool threeD,showLog;
+    readonly SpuasTelemetryPanel panel=new SpuasTelemetryPanel();
+    void ExportLog(){
+        string path=EditorUtility.SaveFilePanel("Export through current frame",Path.GetDirectoryName(Folder),
+            "fleet-"+DateTime.Now.ToString("yyyyMMdd-HHmmss"),"csv");
+        if(string.IsNullOrEmpty(path))return;
+        using(var writer=new StreamWriter(path))flight.Log.Export(writer);
+        EditorUtility.RevealInFinder(path);
+    }
     ScenarioFlight flight;
     Texture2D map;
     Layout layout;
@@ -74,7 +82,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
     }
     Vec Ground(int cell)=>Layout.CellPosition(cell,grid.width,grid.height,grid.step,grid.south,grid.values[cell]);
     void StopFlight(){
-        flight?.Dispose();flight=null;running=false;accumulator=0;
+        showLog=false;flight?.Dispose();flight=null;running=false;accumulator=0;
     }
     void BeginFlight(){
         StopFlight();error=null;
@@ -134,14 +142,20 @@ public sealed class SpuasScenarioWindow : EditorWindow
         if(error!=null)EditorGUILayout.HelpBox(error,MessageType.Warning);
         if(layout==null)return;
         using(new EditorGUILayout.HorizontalScope()){
-            threeD=GUILayout.Toolbar(threeD?1:0,new[]{"2D placement","3D preview"},GUILayout.Width(220))==1;
+            if(flight!=null){
+                showLog=GUILayout.Toolbar(showLog?1:0,new[]{"3D preview","Telemetry"},GUILayout.Width(220))==1;
+                using(new EditorGUI.DisabledScope(flight.Available==0))
+                    if(GUILayout.Button("Export CSV",GUILayout.Width(95)))Try(ExportLog);
+            }else threeD=GUILayout.Toolbar(threeD?1:0,new[]{"2D placement","3D preview"},GUILayout.Width(220))==1;
             if(!threeD&&flight!=null)StopFlight();
             GUILayout.Label($"{source}   /   {grid.width} × {grid.height}",EditorStyles.boldLabel);
         }
         using(new EditorGUILayout.HorizontalScope()){
             float side=Mathf.Min(position.width-275,position.height-115);
             var area=GUILayoutUtility.GetRect(side,side,GUILayout.Width(side),GUILayout.Height(side));
-            if(threeD){
+            if(showLog&&flight!=null){
+                selected=panel.Draw(area,flight,layout,selected);
+            }else if(threeD){
                 scene??=new SpuasScenarioView(grid,Ground);
                 if(layout.Count>0)preview??=layout.Preview(Ground);
                 int next=scene.Draw(area,layout,preview,selected,flight);
@@ -149,7 +163,13 @@ public sealed class SpuasScenarioWindow : EditorWindow
             }else DrawMap(area);
             using(new EditorGUILayout.VerticalScope(GUILayout.Width(250))){
                 GUILayout.Label($"Vehicles   /   {layout.Count}",EditorStyles.boldLabel);
-                if(threeD){
+                if(showLog&&flight!=null){
+                    GUILayout.Label("Select a row to highlight a vehicle. Export includes all vehicles through the displayed time.",EditorStyles.wordWrappedLabel);
+                    if(flight.Available>0&&selected>=0){
+                        var sample=flight.Log.Read(flight.Frame,selected);
+                        if(sample.Peer>=0)GUILayout.Label($"Nearest: D{sample.Peer+1}   {sample.Nearest:F1} m");
+                    }
+                }else if(threeD){
                     GUILayout.Label("Drag to orbit. Select a vehicle by its label. Height scale affects the view only.",EditorStyles.wordWrappedLabel);
                     scene.Controls();
                 }else GUILayout.Label("Click terrain to add. Click a marker to select. Shift-click to move the selection. Drop an ASCII grid to change terrain.",EditorStyles.wordWrappedLabel);
