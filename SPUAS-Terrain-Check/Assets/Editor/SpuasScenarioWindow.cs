@@ -29,6 +29,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
     string source, error, saved;
     bool dirty, running;
     double last, accumulator;
+    static string Pakistan => Path.Combine(Path.GetDirectoryName(Folder),"results","Pakistan.asc");
     static string Demo => Path.Combine(Application.dataPath,"Editor","Luxembourg.asc.txt");
     static string Folder => Path.GetFullPath(Path.Combine(Application.dataPath,"../../scenarios"));
 
@@ -38,7 +39,10 @@ public sealed class SpuasScenarioWindow : EditorWindow
         w.minSize=new Vector2(740,595);
         w.Show();
     }
-    void OnEnable(){Try(()=>Terrain(Demo));}
+    void OnEnable(){
+        Try(()=>Terrain(File.Exists(Pakistan)?Pakistan:Demo));
+        if(source=="Pakistan.asc")threeD=true;
+    }
     void OnDisable(){StopFlight();scene?.Dispose();scene=null;if(map)DestroyImmediate(map);running=false;}
     void Try(Action action){
         try{error=null;action();}
@@ -122,9 +126,13 @@ public sealed class SpuasScenarioWindow : EditorWindow
     void OnGUI(){
         using(new EditorGUILayout.HorizontalScope(EditorStyles.toolbar)){
             if(GUILayout.Button("Terrain…",EditorStyles.toolbarButton))Try(()=>Terrain(EditorUtility.OpenFilePanel("ASCII grid","","")));
-            if(GUILayout.Button("Luxembourg",EditorStyles.toolbarButton))Try(()=>Terrain(Demo));
+            if(GUILayout.Button("Pakistan",EditorStyles.toolbarButton))Try(()=>{
+                if(!File.Exists(Pakistan))throw new IOException("Run python3 tools/pakistan_terrain.py first.");
+                Terrain(Pakistan);
+                if(source=="Pakistan.asc")threeD=true;
+            });
             if(layout!=null){
-                if(GUILayout.Button("Demo 3D",EditorStyles.toolbarButton))Try(()=>{
+                if(GUILayout.Button("Lux demo",EditorStyles.toolbarButton))Try(()=>{
                     if(!ReplaceOK())return;
                     dirty=false;
                     Terrain(Demo);
