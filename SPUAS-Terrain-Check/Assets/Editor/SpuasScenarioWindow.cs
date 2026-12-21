@@ -178,7 +178,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
                         if(sample.Peer>=0)GUILayout.Label($"Nearest: D{sample.Peer+1}   {sample.Nearest:F1} m");
                     }
                 }else if(threeD){
-                    GUILayout.Label("Drag to orbit. Select a vehicle by its label. Height scale affects the view only.",EditorStyles.wordWrappedLabel);
+                    GUILayout.Label("Scroll to zoom. Shift-drag to pan. Drag to orbit. Click a label to select.",EditorStyles.wordWrappedLabel);
                     scene.Controls();
                 }else GUILayout.Label("Click terrain to add. Click a marker to select. Shift-click to move the selection. Drop an ASCII grid to change terrain.",EditorStyles.wordWrappedLabel);
                 if(selected>=0)Inspector();

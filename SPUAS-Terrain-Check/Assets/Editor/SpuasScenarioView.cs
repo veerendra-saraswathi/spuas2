@@ -16,6 +16,21 @@ internal sealed class SpuasScenarioView : IDisposable
     readonly Func<int,Vec> ground;
     readonly float mid,scale;
     float yaw=-24,pitch=50,relief=24;
+    // Offset from the full-map centre in units of the unzoomed view height.
+    Vector2 offset;
+    float zoom=1;
+    bool panning;
+    void MoveTo(Vector2 target){
+        float limit=.5f*(1-1/zoom);
+        offset=new Vector2(Mathf.Clamp(target.x,-limit,limit),Mathf.Clamp(target.y,-limit,limit));
+        refresh=true;
+        GUI.changed=true;
+    }
+    void ZoomAt(float factor,Vector2 anchor){
+        float before=zoom;
+        zoom=Mathf.Clamp(zoom*factor,1,16);
+        MoveTo(offset+anchor*(1/before-1/zoom));
+    }
     bool refresh=true;
     Texture image;
     Vector2 size;
@@ -57,7 +72,7 @@ internal sealed class SpuasScenarioView : IDisposable
         using(new EditorGUILayout.HorizontalScope()){
             if(GUILayout.Button("True scale")){relief=1;refresh=true;}
             if(GUILayout.Button("Relief ×24")){relief=24;refresh=true;}
-            if(GUILayout.Button("Recenter")){yaw=-24;pitch=50;refresh=true;}
+            if(GUILayout.Button("Recenter")){yaw=-24;pitch=50;zoom=1;MoveTo(Vector2.zero);}
         }
     }
 
@@ -76,10 +91,12 @@ internal sealed class SpuasScenarioView : IDisposable
             cam.aspect=r.width/r.height;
             var matrix=Matrix4x4.Scale(new Vector3(1,relief,1));
             float radius=Mathf.Max(1,matrix.MultiplyVector(mesh.bounds.extents).magnitude);
-            cam.orthographicSize=radius*1.08f;
+            float fullHeight=2*radius*1.08f;
+            cam.orthographicSize=fullHeight/(2*zoom);
             cam.nearClipPlane=.1f;cam.farClipPlane=radius*6;
             cam.transform.rotation=Quaternion.Euler(pitch,yaw,0);
-            cam.transform.position=matrix.MultiplyPoint3x4(mesh.bounds.center)-cam.transform.forward*(radius*3);
+            cam.transform.position=matrix.MultiplyPoint3x4(mesh.bounds.center)-cam.transform.forward*(radius*3)
+                +fullHeight*(offset.x*cam.transform.right-offset.y*cam.transform.up);
             projection=cam.projectionMatrix*cam.worldToCameraMatrix;
             renderer.DrawMesh(mesh,matrix,paint,0);
             if(flight!=null){
@@ -153,13 +170,21 @@ internal sealed class SpuasScenarioView : IDisposable
             var box=new Rect(point.x-21,point.y-29,42,20);
             if(GUI.Button(box,"D"+(i+1)))selected=i;
         }
+        if(GUI.Button(new Rect(8,r.height-30,28,23),"−"))ZoomAt(.5f,Vector2.zero);
+        if(GUI.Button(new Rect(38,r.height-30,62,23),$"{zoom:0.#}×")){zoom=1;MoveTo(Vector2.zero);}
+        if(GUI.Button(new Rect(102,r.height-30,28,23),"+"))ZoomAt(2,Vector2.zero);
         GUI.EndGroup();
+        if(ev.type==EventType.ScrollWheel && area.Contains(ev.mousePosition)){
+            ZoomAt(Mathf.Exp(-.10f*ev.delta.y),(ev.mousePosition-area.center)/Mathf.Max(1,area.height));
+            ev.Use();
+        }
         if(ev.type==EventType.MouseDown && ev.button==0 && area.Contains(ev.mousePosition)){
-            GUIUtility.hotControl=id;ev.Use();
+            panning=ev.shift;GUIUtility.hotControl=id;ev.Use();
         }
         if(GUIUtility.hotControl==id){
             if(ev.type==EventType.MouseDrag){
-                yaw-=ev.delta.x*.5f;pitch=Mathf.Clamp(pitch+ev.delta.y*.5f,15,88);
+                if(panning)MoveTo(offset-ev.delta/(Mathf.Max(1,area.height)*zoom));
+                else {yaw-=ev.delta.x*.5f;pitch=Mathf.Clamp(pitch+ev.delta.y*.5f,15,88);}
                 refresh=true;ev.Use();GUI.changed=true;
             }else if(ev.type==EventType.MouseUp||ev.type==EventType.Ignore){
                 GUIUtility.hotControl=0;ev.Use();
