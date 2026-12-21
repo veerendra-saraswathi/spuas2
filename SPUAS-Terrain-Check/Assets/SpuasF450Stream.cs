@@ -11,14 +11,15 @@ namespace Spuas.Lab
         public readonly float[] Values=new float[Count*8];
         internal readonly double[] Latitude,Longitude;
         internal readonly float[] UsedWh;
+        internal readonly bool[] Contact;
         readonly string arguments="";
         readonly double lat,lon,elevation;
         bool Geographic=>Latitude!=null;
         public F450Stream(){}
-        internal F450Stream(double latitude,double longitude,double terrain,double altitude){
+        internal F450Stream(double latitude,double longitude,double terrain,double altitude,Spuas.Scenarios.FlightProfile profile){
             lat=latitude;lon=longitude;elevation=altitude;
-            Latitude=new double[Count];Longitude=new double[Count];UsedWh=new float[Count];
-            arguments=FormattableString.Invariant($" {latitude:R} {longitude:R} {terrain:R} {altitude:R}");
+            Latitude=new double[Count];Longitude=new double[Count];UsedWh=new float[Count];Contact=new bool[Count];
+            arguments=FormattableString.Invariant($" {latitude:R} {longitude:R} {terrain:R} {altitude:R} {profile}");
         }
         public int Received {get;private set;}
         public bool Complete {get;private set;}
@@ -44,7 +45,7 @@ namespace Spuas.Lab
         public void Accept(string line)
         {
             var parts=line.Split(',');
-            if(parts.Length!=(Geographic?11:8)||Received>=Count)throw new FormatException("Unexpected frame size or count");
+            if(parts.Length!=(Geographic?12:8)||Received>=Count)throw new FormatException("Unexpected frame size or count");
             int k=Received*8;
             for(int j=0;j<8;j++){
                 float v=float.Parse(parts[j],NumberStyles.Float,CultureInfo.InvariantCulture);
@@ -62,6 +63,8 @@ namespace Spuas.Lab
                 if(Received==0&&(Math.Abs(y-lat)>1e-7||Math.Abs(x-lon)>1e-7||
                     Math.Abs(Values[k+1]-elevation)>.01||wh!=0))
                     throw new FormatException("JSBSim start differs from layout");
+                if(parts[11]!="0"&&parts[11]!="1")throw new FormatException("Invalid gear contact");
+                Contact[Received]=parts[11]=="1";
                 Latitude[Received]=y;Longitude[Received]=x;UsedWh[Received]=(float)wh;
             }
             Received++;
@@ -99,7 +102,8 @@ with tempfile.TemporaryDirectory(prefix='spuas4c-') as folder:
     sim.set_debug_level(0)
     sim.set_output_path(folder)
 ";
-        const string Placed=@"    lat,lon,ground,altitude=map(float,sys.argv[1:])
+        const string Placed=@"    lat,lon,ground,altitude=map(float,sys.argv[1:5])
+    profile=sys.argv[5]
     if not sim.load_model('F450'): raise RuntimeError('F450 model missing')
     sim.disable_output()
     sim.set_dt(.002)
@@ -110,7 +114,17 @@ with tempfile.TemporaryDirectory(prefix='spuas4c-') as folder:
     sim['ic/psi-true-deg']=90
     if not sim.run_ic(): raise RuntimeError('Geographic initialization failed')
     sim['fcs/ScasEngage']=1
-    sim['fcs/throttle-cmd-norm']=.49
+    landed=False
+    # Simulation-only vertical profiles, referenced to the starting terrain cell.
+    def command():
+        if profile=='Climb': return .49
+        t=sim.get_sim_time()
+        height=sim['position/h-sl-meters']-ground
+        target=altitude-ground
+        if profile=='Takeoff': target=min(10,t*2)
+        if profile=='Land': target=max(-.4,target-t*2)
+        climb=-sim['velocities/v-down-fps']*.3048
+        return max(0,min(.65,.413+.055*(target-height)-.06*climb))
     engines=['propulsion/engine'+suffix+'/power-hp' for suffix in ('','[1]','[2]','[3]')]
     used=0
     start=time.monotonic()
@@ -118,6 +132,8 @@ with tempfile.TemporaryDirectory(prefix='spuas4c-') as folder:
         if frame:
             time.sleep(max(0,start+frame*.02-time.monotonic()))
             for _ in range(10):
+                if profile=='Land' and sim['gear/wow']: landed=True
+                sim['fcs/throttle-cmd-norm']=0 if landed else command()
                 if not sim.run(): raise RuntimeError('F450 stopped early')
                 for key in engines:
                     hp=sim[key]
@@ -126,7 +142,7 @@ with tempfile.TemporaryDirectory(prefix='spuas4c-') as folder:
         row=[sim.get_sim_time(),sim['position/h-sl-meters'],-sim['velocities/v-down-fps']*.3048,
              sim['velocities/v-north-fps']*.3048,sim['velocities/v-east-fps']*.3048]
         row.extend(math.degrees(sim['attitude/'+key+'-rad']) for key in ('phi','theta','psi'))
-        row.extend([sim['position/lat-geod-deg'],sim['position/long-gc-deg'],used])
+        row.extend([sim['position/lat-geod-deg'],sim['position/long-gc-deg'],used,int(sim['gear/wow'])])
         print(','.join(map(str,row)),file=pipe,flush=True)
     del sim
 ";

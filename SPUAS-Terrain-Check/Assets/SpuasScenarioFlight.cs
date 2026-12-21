@@ -33,7 +33,7 @@ namespace Spuas.Scenarios
                 lat[i]=south+(height-cell/width-.5)*step;
                 lon[i]=west+(cell%width+.5)*step;
                 charge[i]=entry.Percent;
-                feeds[i]=new F450Stream(lat[i],lon[i],surface.Y,starts[i].Y);
+                feeds[i]=new F450Stream(lat[i],lon[i],surface.Y,starts[i].Y,entry.Profile);
             }
         }
         public void Start(string python){
@@ -75,6 +75,7 @@ namespace Spuas.Scenarios
             int k=Frame*8;
             return new Vector3(-a[k+6],a[k+7],-a[k+5]);
         }
+        public bool Contact(int i)=>Available>0&&feeds[i].Contact[Frame];
         public float Climb(int i)=>Available==0?0:feeds[i].Values[Frame*8+2];
         public void Dispose(){foreach(var feed in feeds)feed.Dispose();}
     }

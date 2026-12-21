@@ -27,7 +27,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
     [MenuItem("Tools/SPUAS/Scenario builder")]
     static void Open(){
         var w=GetWindow<SpuasScenarioWindow>("Scenario builder");
-        w.minSize=new Vector2(740,510);
+        w.minSize=new Vector2(740,595);
         w.Show();
     }
     void OnEnable(){Try(()=>Terrain(Demo));}
@@ -120,7 +120,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
                     if(!ReplaceOK())return;
                     dirty=false;
                     Terrain(Demo);
-                    Load(Path.Combine(Folder,"luxembourg-demo.csv"));
+                    Load(Path.Combine(Folder,"luxembourg-profiles.csv"));
                     threeD=true;
                 });
                 if(GUILayout.Button("Save copy",EditorStyles.toolbarButton))Try(Save);
@@ -163,9 +163,13 @@ public sealed class SpuasScenarioWindow : EditorWindow
         GUILayout.Space(8);
         GUILayout.Label($"D{selected+1}   /   {grid.Centre(e.Cell)}",EditorStyles.boldLabel);
         GUILayout.Label($"Ground   {grid.values[e.Cell]:F1} m");
-        float h=EditorGUILayout.Slider("Height above cell (m)",e.Height,0,1000);
+        var profile=(FlightProfile)EditorGUILayout.EnumPopup("JSBSim profile",e.Profile);
+        float h;
+        using(new EditorGUI.DisabledScope(profile==FlightProfile.Takeoff))
+            h=EditorGUILayout.Slider("Height above cell (m)",profile==FlightProfile.Takeoff?Layout.RestHeight:e.Height,0,1000);
+        if(profile==FlightProfile.Takeoff)h=Layout.RestHeight;
         float b=EditorGUILayout.Slider("Charge (%)",e.Percent,0,100);
-        if(h!=e.Height||b!=e.Percent){layout.Put(selected,new Layout.Entry(e.Cell,h,b));Changed();}
+        if(h!=e.Height||b!=e.Percent||profile!=e.Profile){layout.Put(selected,new Layout.Entry(e.Cell,h,b,profile));Changed();}
         if(GUILayout.Button("Remove selected")){
             layout.Remove(selected);selected=Math.Min(selected,layout.Count-1);Changed();return;
         }
@@ -178,7 +182,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
             }
         }
         if(flight!=null){
-            GUILayout.Label($"F450   /   {flight.Available} of 1476 frames",EditorStyles.boldLabel);
+            GUILayout.Label($"{profile}   /   {flight.Available} of 1476 frames",EditorStyles.boldLabel);
             using(new EditorGUILayout.HorizontalScope()){
                 if(GUILayout.Button(running?"Pause":flight.Ended?"Replay":"Start")){
                     if(flight.Ended)flight.Reset();
@@ -191,6 +195,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
             var pos=flight.Position(selected);
             var pose=flight.Euler(selected);
             GUILayout.Label($"{flight.Seconds:F2} s   /   {pos.Y:F2} m elevation");
+            GUILayout.Label($"{pos.Y-grid.values[e.Cell]:F2} m above cell   /   {(flight.Available==0?"Waiting":flight.Contact(selected)?"Contact":"Airborne")}");
             GUILayout.Label($"Climb {flight.Climb(selected):F2} m/s   /   Roll {-pose.Z:F1}°");
             GUILayout.Label($"Pitch {-pose.X:F1}°   /   Heading {pose.Y:F1}°");
             GUILayout.Label($"{flight.Latitude(selected):F7}°, {flight.Longitude(selected):F7}°");
@@ -239,7 +244,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         Try(()=>{
             int index=move?selected:layout.Count;
             var old=move?layout[selected]:new Layout.Entry(target,20,100);
-            layout.Put(index,new Layout.Entry(target,old.Height,old.Percent));
+            layout.Put(index,new Layout.Entry(target,old.Height,old.Percent,old.Profile));
             selected=index;Changed();
         });
         ev.Use();

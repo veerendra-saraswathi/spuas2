@@ -23,23 +23,25 @@ static class ScenarioTests
         int[] altitudes={440,440,381,352};
         using(var flight=NewFlight()){
             bool rejected=false;
-            try{flight.Feed(0).Accept("0,440,0,0,0,0,0,0,44,-93,0");}
+            try{flight.Feed(0).Accept("0,440,0,0,0,0,0,0,44,-93,0,0");}
             catch(FormatException){rejected=true;}
             check(rejected,"reject incorrect simulator location");
             for(int i=0;i<4;i++){
-                flight.Feed(i).Accept(FormattableString.Invariant($"0,{altitudes[i]},0,0,0,0,0,0,{latitudes[i]},{longitudes[i]},0"));
-                if(i<3)flight.Feed(i).Accept(FormattableString.Invariant($"0.02,441,3,4,6,7,8,9,{latitudes[i]+.00001},{longitudes[i]+.00001},.1"));
+                flight.Feed(i).Accept(FormattableString.Invariant($"0,{altitudes[i]},0,0,0,0,0,0,{latitudes[i]},{longitudes[i]},0,0"));
+                if(i<3)flight.Feed(i).Accept(FormattableString.Invariant($"0.02,441,3,4,6,7,8,9,{latitudes[i]+.00001},{longitudes[i]+.00001},.1,0"));
             }
             flight.Poll();
             check(flight.Available==1&&!flight.Step(),"slowest stream gates playback");
-            flight.Feed(3).Accept("0.02,355,5,0,0,1,2,3,49.62083333,6.09583333,.2");
+            flight.Feed(3).Accept("0.02,355,5,0,0,1,2,3,49.62083333,6.09583333,.2,1");
             flight.Poll();
             var origin=flight.Position(0);
             check(flight.Step()&&flight.Position(3).Y==355,"absolute altitude per vehicle");
             check(Vector3.Distance(flight.Position(0)-origin,new Vector3(.7175f,1,1.11195f))<.003f,"geographic displacement");
             check(flight.EstimatedPercent(0)==99&&flight.EstimatedPercent(3)==73,"vehicle energy estimates");
             check(flight.Euler(3)==new Vector3(-2,3,-1)&&flight.Climb(3)==5,"Unity attitude and climb");
+            check(flight.Contact(3)&&!flight.Contact(0),"contact per vehicle");
             flight.Reset();
+            check(!flight.Contact(3),"contact rewinds");
             check(flight.Frame==0&&flight.Position(0)==origin&&flight.Position(3).Y==352,"rewind all tracks");
         }
         if(Environment.GetEnvironmentVariable("SPUAS_LIVE_TEST")=="1"){
@@ -54,6 +56,12 @@ static class ScenarioTests
             check(live.EstimatedPercent(3)>0&&live.EstimatedPercent(3)<75,"live energy draw");
             check(live.Ended&&live.Available==1476&&peak>0.1f,"four live JSBSim streams completed and moved");
         }
+        var profiles=demo.Decode(System.IO.File.ReadAllText("scenarios/luxembourg-profiles.csv"));
+        check(demo[0].Profile==FlightProfile.Climb,"legacy default climb");
+        check(profiles.Count==4 && profiles[0].Profile==FlightProfile.Takeoff &&
+            profiles[1].Profile==FlightProfile.Hover && profiles[2].Profile==FlightProfile.Climb &&
+            profiles[3].Profile==FlightProfile.Land,"load four profiles");
+        check(profiles.Decode(profiles.Encode()).Encode()==profiles.Encode(),"profile round trip");
         var initial=demo.Preview(Cell);
         var expected=new[]{new Vector3(-11359.935f,440,20849.063f),new Vector3(-14947.283f,440,2316.563f),
             new Vector3(4783.131f,381,-3243.188f),new Vector3(-2989.457f,352,-21775.688f)};
@@ -82,9 +90,9 @@ static class ScenarioTests
         Reject<ArgumentException>(()=>copy.Put(0,new Layout.Entry(0,float.NaN,100)),"invalid height");
         Reject<ArgumentException>(()=>copy.Put(0,new Layout.Entry(0,20,101)),"charge range");
         Reject<FormatException>(()=>copy.Decode(text.Replace("abc","other")),"terrain mismatch");
-        Reject<FormatException>(()=>copy.Decode(text.Replace(",1,",",2,")),"unknown layout version");
+        Reject<FormatException>(()=>copy.Decode(text.Replace("SPUAS-SCENARIO,2,","SPUAS-SCENARIO,3,")),"unknown layout version");
         Reject<FormatException>(()=>copy.Decode(text+"bad"),"malformed layout");
-        Reject<ArgumentException>(()=>copy.Decode(text+"0,5,5"),"duplicate serialized cell");
+        Reject<ArgumentException>(()=>copy.Decode(text+"0,5,5,Climb"),"duplicate serialized cell");
         check(copy.Encode()==text,"failed edits preserve layout");
         var fleet=copy.Preview(i=>new Vector3(i,320,0));
         check(fleet[0].AltitudeM==340.25f && fleet[1].Next.PositionM.X==2,"preview positions");

@@ -118,7 +118,7 @@ internal sealed class SpuasScenarioView : IDisposable
                 var xy=r.center+new Vector2(clip.x*r.width*.5f,-clip.y*r.height*.5f);
                 var pin=Project(r,pos);
                 EditorGUI.DrawRect(new Rect(pin.x-2,pin.y-2,4,4),Color.white);
-                if(GUI.Button(new Rect(xy.x-21,xy.y-38,42,19),"D"+(i+1)))selected=i;
+                if(GUI.Button(new Rect(xy.x-42,xy.y-38,84,19),$"D{i+1} · {layout[i].Profile}"))selected=i;
                 continue;
             }
             var anchor=Project(r,ground(layout[i].Cell));

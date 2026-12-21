@@ -7,18 +7,23 @@ using Spuas.PhysicsSamples;
 
 namespace Spuas.Scenarios
 {
+    public enum FlightProfile { Climb, Takeoff, Hover, Land }
+
     public sealed class Layout
     {
         public readonly struct Entry
         {
             public readonly int Cell;
             public readonly float Height, Percent;
-            public Entry(int cell,float height,float percent) { Cell=cell; Height=height; Percent=percent; }
+            public readonly FlightProfile Profile;
+            public Entry(int cell,float height,float percent,FlightProfile profile=FlightProfile.Climb)
+            { Cell=cell; Height=height; Percent=percent; Profile=profile; }
         }
 
         readonly List<Entry> entries=new List<Entry>();
         readonly double[] elevations;
         readonly string terrain;
+        public const float RestHeight=.152f;
         public int Count => entries.Count;
         public Entry this[int i] => entries[i];
         public Layout(string fingerprint,double[] grid) { terrain=fingerprint; elevations=grid; }
@@ -32,6 +37,9 @@ namespace Spuas.Scenarios
             if(occupied>=0 && occupied!=index) throw new ArgumentException("This cell is occupied.");
             if(!(e.Height>=0 && e.Height<=1000 && e.Percent>=0 && e.Percent<=100))
                 throw new ArgumentException("Use a height of 0–1000 m and charge of 0–100%.");
+            if(!Enum.IsDefined(typeof(FlightProfile),e.Profile))throw new ArgumentException("Unknown flight profile");
+            if(e.Profile==FlightProfile.Takeoff && e.Height!=RestHeight)
+                throw new ArgumentException("Takeoff requires the F450 resting height.");
             if(index==Count)entries.Add(e); else entries[index]=e;
         }
         public void Remove(int index) => entries.RemoveAt(index);
@@ -54,25 +62,31 @@ namespace Spuas.Scenarios
         public string Encode()
         {
             var output=new StringWriter(CultureInfo.InvariantCulture);
-            output.WriteLine("SPUAS-SCENARIO,1,"+terrain);
-            output.WriteLine("cell,height_m,charge_pct");
-            foreach(var e in entries)output.WriteLine("{0},{1:G9},{2:G9}",e.Cell,e.Height,e.Percent);
+            output.WriteLine("SPUAS-SCENARIO,2,"+terrain);
+            output.WriteLine("cell,height_m,charge_pct,profile");
+            foreach(var e in entries)output.WriteLine("{0},{1:G9},{2:G9},{3}",e.Cell,e.Height,e.Percent,e.Profile);
             return output.ToString();
         }
         public Layout Decode(string text)
         {
             using var input=new StringReader(text);
-            if(input.ReadLine()!="SPUAS-SCENARIO,1,"+terrain || input.ReadLine()!="cell,height_m,charge_pct")
+            var version=input.ReadLine();
+            bool legacy=version=="SPUAS-SCENARIO,1,"+terrain;
+            if((!legacy&&version!="SPUAS-SCENARIO,2,"+terrain) ||
+                input.ReadLine()!="cell,height_m,charge_pct"+(legacy?"":",profile"))
                 throw new FormatException("Scenario version, terrain or header mismatch.");
             var candidate=new Layout(terrain,elevations);
             string line;
             while((line=input.ReadLine())!=null){
                 var f=line.Split(',');
-                if(f.Length!=3 || !int.TryParse(f[0],NumberStyles.None,CultureInfo.InvariantCulture,out var cell)
+                if(f.Length!=(legacy?3:4) || !int.TryParse(f[0],NumberStyles.None,CultureInfo.InvariantCulture,out var cell)
                     || !float.TryParse(f[1],NumberStyles.Float,CultureInfo.InvariantCulture,out var height)
                     || !float.TryParse(f[2],NumberStyles.Float,CultureInfo.InvariantCulture,out var percent))
                     throw new FormatException($"Invalid scenario row {candidate.Count+3}.");
-                candidate.Put(candidate.Count,new Entry(cell,height,percent));
+                var profile=FlightProfile.Climb;
+                if(!legacy&&(!Enum.TryParse(f[3],out profile)||!Enum.IsDefined(typeof(FlightProfile),profile)||profile.ToString()!=f[3]))
+                    throw new FormatException($"Invalid profile at row {candidate.Count+3}.");
+                candidate.Put(candidate.Count,new Entry(cell,height,percent,profile));
             }
             return candidate;
         }
