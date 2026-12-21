@@ -25,7 +25,54 @@ public sealed class SpuasScenarioWindow : EditorWindow
     Texture2D map;
     Layout layout;
     SampleFleet preview;
-    int selected=-1;
+    int selected=-1,probe=-1;
+    Vector2 inspectorScroll;
+    string place="",placeMessage;
+    // Approximate city centres for offline map inspection only.
+    static readonly (string name,string point)[] places={
+        ("Hyderabad, India","17.385,78.487"),("Bengaluru","12.972,77.595"),
+        ("New Delhi","28.614,77.209"),("Nagpur","21.146,79.088"),
+        ("Pune","18.520,73.857"),("Jaipur","26.912,75.787"),
+        ("Islamabad","33.684,73.048"),("Multan","30.198,71.469"),
+        ("Quetta","30.180,66.975"),("Luxembourg City","49.612,6.132"),
+        ("Ettelbruck","49.847,6.104")
+    };
+    void InspectCell(int cell,string label){
+        probe=-1;
+        if(cell<0||cell>=grid.values.Length||double.IsNaN(grid.values[cell])){
+            placeMessage="No elevation at this cell.";return;
+        }
+        probe=cell;
+        placeMessage=label;
+        Repaint();
+    }
+    void PlaceSearch(){
+        GUILayout.Label("Find a place",EditorStyles.boldLabel);
+        place=EditorGUILayout.TextField(place,EditorStyles.toolbarSearchField);
+        string term=place.Trim();
+        int found=0;
+        foreach(var item in places){
+            if(item.name.IndexOf(term,StringComparison.OrdinalIgnoreCase)<0)continue;
+            int cell;
+            try{cell=grid.Find(item.point);}catch(FormatException){continue;}
+            if(double.IsNaN(grid.values[cell]))continue;
+            found++;
+            if(GUILayout.Button(item.name,EditorStyles.miniButton)){
+                InspectCell(cell,item.name);
+                scene?.Recenter();
+            }
+        }
+        if(found==0)GUILayout.Label("No matching city on this grid.",EditorStyles.miniLabel);
+        if(!threeD)GUILayout.Label("Right-click a cell to inspect it.",EditorStyles.miniLabel);
+        if(placeMessage!=null){
+            GUILayout.Label(placeMessage,EditorStyles.boldLabel);
+            if(probe>=0){
+                GUILayout.Label($"Elevation  {grid.values[probe]:F0} m  ·  grid sample");
+                GUILayout.Label(grid.Centre(probe),EditorStyles.miniLabel);
+            }
+            if(GUILayout.Button("Clear marker")){probe=-1;placeMessage=null;}
+        }
+    }
     string source, error, saved, layerPath;
     bool dirty, running;
     double last, accumulator;
@@ -90,6 +137,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         if(map)DestroyImmediate(map);
         map=new Texture2D(g.width,g.height,TextureFormat.RGBA32,false){filterMode=FilterMode.Point};
         map.SetPixels32(pixels);map.Apply(false,true);
+        probe=-1;placeMessage=null;place="";inspectorScroll=Vector2.zero;
         grid=g;source=Path.GetFileName(path);
         layerPath=Path.Combine(Results,"satellite",stamp.ToLowerInvariant()+".png");
         EditorPrefs.SetString(RegionKey,path);
@@ -190,10 +238,11 @@ public sealed class SpuasScenarioWindow : EditorWindow
             }else if(threeD){
                 scene??=new SpuasScenarioView(grid,Ground,layerPath);
                 if(layout.Count>0)preview??=layout.Preview(Ground);
-                int next=scene.Draw(area,layout,preview,selected,flight);
+                int next=scene.Draw(area,layout,preview,selected,flight,probe:probe);
                 if(next!=selected){selected=next;Repaint();}
             }else DrawMap(area);
-            using(new EditorGUILayout.VerticalScope(GUILayout.Width(250))){
+            using(var scroll=new EditorGUILayout.ScrollViewScope(inspectorScroll,GUILayout.Width(266),GUILayout.Height(side))){
+                inspectorScroll=scroll.scrollPosition;
                 GUILayout.Label($"Vehicles   /   {layout.Count}",EditorStyles.boldLabel);
                 if(showLog&&flight!=null){
                     GUILayout.Label("Select a row to highlight a vehicle. Export includes all vehicles through the displayed time.",EditorStyles.wordWrappedLabel);
@@ -206,6 +255,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
                     scene.Controls();
                 }else GUILayout.Label("Click terrain to add. Click a marker to select. Shift-click to move the selection. Drop an ASCII grid to change terrain.",EditorStyles.wordWrappedLabel);
                 if(selected>=0)Inspector();
+                if(!showLog){GUILayout.Space(6);PlaceSearch();}
             }
         }
         if(saved!=null && GUILayout.Button("Show saved layout in Finder"))EditorUtility.RevealInFinder(saved);
@@ -275,6 +325,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         float scale=Mathf.Min(area.width/grid.width,area.height/grid.height);
         Rect r=new Rect(0,0,grid.width*scale,grid.height*scale){center=area.center};
         GUI.DrawTexture(r,map);
+        if(probe>=0)SpuasScenarioView.Mark(new Vector2(r.x+(probe%grid.width+.5f)*scale,r.y+(probe/grid.width+.5f)*scale));
         var ev=Event.current;
         if(area.Contains(ev.mousePosition)&&(ev.type==EventType.DragUpdated||ev.type==EventType.DragPerform)&&DragAndDrop.paths.Length==1){
             DragAndDrop.visualMode=DragAndDropVisualMode.Copy;
@@ -290,7 +341,12 @@ public sealed class SpuasScenarioWindow : EditorWindow
                 selected=i;error=null;ev.Use();Repaint();
             }
         }
-        if(ev.type!=EventType.MouseDown||ev.button!=0||!r.Contains(ev.mousePosition))return;
+        if(ev.type!=EventType.MouseDown||!r.Contains(ev.mousePosition))return;
+        if(ev.button==1){
+            InspectCell((int)((ev.mousePosition.y-r.y)/scale)*grid.width+(int)((ev.mousePosition.x-r.x)/scale),"Terrain sample");
+            ev.Use();Repaint();return;
+        }
+        if(ev.button!=0)return;
         int target=(int)((ev.mousePosition.y-r.y)/scale)*grid.width+(int)((ev.mousePosition.x-r.x)/scale);
         bool move=ev.shift && selected>=0;
         Try(()=>{

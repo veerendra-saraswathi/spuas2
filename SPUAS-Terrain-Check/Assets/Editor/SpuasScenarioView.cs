@@ -120,6 +120,23 @@ internal sealed class SpuasScenarioView : IDisposable
         refresh=true;GUI.changed=true;
     }
 
+    float metresPerPoint;
+    double renderMs;
+    public void Recenter(){yaw=-24;pitch=50;zoom=1;MoveTo(Vector2.zero);}
+    public static void Mark(Vector2 point){
+        EditorGUI.DrawRect(new Rect(point.x-6,point.y-6,12,12),Color.black);
+        EditorGUI.DrawRect(new Rect(point.x-4,point.y-4,8,8),new Color(1,.52f,.10f));
+    }
+    void ScaleBar(Rect r){
+        if(metresPerPoint<=0)return;
+        float span=metresPerPoint*100;
+        float unit=Mathf.Pow(10,Mathf.Floor(Mathf.Log10(span)));
+        float length=unit*(span>=5*unit?5:span>=2*unit?2:1);
+        float x=r.xMax-120,y=r.yMax-12;
+        EditorGUI.DrawRect(new Rect(x-5,y-23,116,32),new Color(0,0,0,.65f));
+        EditorGUI.DrawRect(new Rect(x,y,length/metresPerPoint,2),Color.white);
+        GUI.Label(new Rect(x,y-21,110,20),length>=1000?$"≈ {length/1000:G3} km":$"≈ {length:G3} m",EditorStyles.whiteMiniLabel);
+    }
     public void Controls(){
         if(layerPath!=null){
             int next=GUILayout.Toolbar(layer,modes);
@@ -130,8 +147,14 @@ internal sealed class SpuasScenarioView : IDisposable
         using(new EditorGUILayout.HorizontalScope()){
             if(GUILayout.Button("True scale")){relief=1;refresh=true;}
             if(GUILayout.Button("Relief ×24")){relief=24;refresh=true;}
-            if(GUILayout.Button("Recenter")){yaw=-24;pitch=50;zoom=1;MoveTo(Vector2.zero);}
+            if(GUILayout.Button("Recenter"))Recenter();
         }
+        using(new EditorGUILayout.HorizontalScope()){
+            GUILayout.Label($"Relief ×{relief:0}",GUILayout.Width(80));
+            float next=Mathf.Round(GUILayout.HorizontalSlider(relief,1,40));
+            if(next!=relief){relief=next;refresh=true;}
+        }
+        GUILayout.Label($"Last Editor render: {renderMs:F1} ms   ·   {terrain.count:N0} cells",EditorStyles.miniLabel);
     }
 
     readonly SpuasPreviewDrone drone=new SpuasPreviewDrone();
@@ -140,6 +163,7 @@ internal sealed class SpuasScenarioView : IDisposable
     Vector3 World(Vec p)=>new Vector3(p.X,(p.Y-mid)*relief,p.Z)*scale;
     Vector3 Centre(Vec p)=>World(p)+Vector3.up*modelSize*.5f;
     void Render(Rect r,ScenarioFlight flight,int count,int selected){
+        double started=EditorApplication.timeSinceStartup;
         renderer.BeginPreview(r,GUIStyle.none);
         try{
             var cam=renderer.camera;
@@ -151,6 +175,7 @@ internal sealed class SpuasScenarioView : IDisposable
             float radius=Mathf.Max(1,matrix.MultiplyVector(mesh.bounds.extents).magnitude);
             float fullHeight=2*radius*1.08f;
             cam.orthographicSize=fullHeight/(2*zoom);
+            metresPerPoint=2*cam.orthographicSize/(scale*Mathf.Max(1,r.height));
             cam.nearClipPlane=.1f;cam.farClipPlane=radius*6;
             cam.transform.rotation=Quaternion.Euler(pitch,yaw,0);
             cam.transform.position=matrix.MultiplyPoint3x4(mesh.bounds.center)-cam.transform.forward*(radius*3)
@@ -167,6 +192,7 @@ internal sealed class SpuasScenarioView : IDisposable
             }
             cam.Render();
         }finally{image=renderer.EndPreview();}
+        renderMs=(EditorApplication.timeSinceStartup-started)*1000;
         size=r.size;refresh=false;
     }
 
@@ -175,7 +201,7 @@ internal sealed class SpuasScenarioView : IDisposable
         return r.center+new Vector2(clip.x*r.width*.5f,-clip.y*r.height*.5f);
     }
 
-    public int Draw(Rect area,Layout layout,SampleFleet fleet,int selected,ScenarioFlight flight,Spuas.Import.RoutePreview route=null,float seconds=0){
+    public int Draw(Rect area,Layout layout,SampleFleet fleet,int selected,ScenarioFlight flight,Spuas.Import.RoutePreview route=null,float seconds=0,int probe=-1){
         int id=GUIUtility.GetControlID(FocusType.Passive,area);
         var ev=Event.current;
         if(ev.type==EventType.Repaint){
@@ -185,6 +211,10 @@ internal sealed class SpuasScenarioView : IDisposable
         }
         GUI.BeginGroup(area);
         var r=new Rect(Vector2.zero,area.size);
+        if(ev.type==EventType.Repaint){
+            if(probe>=0)Mark(Project(r,ground(probe)));
+            ScaleBar(r);
+        }
         if(route!=null && ev.type==EventType.Repaint){
             var old=Handles.color;
             Handles.color=new Color(.22f,.93f,1);
