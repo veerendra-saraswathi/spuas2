@@ -7,27 +7,38 @@ import urllib.request
 from pathlib import Path
 import numpy as np
 
-URL = 'https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/PAK/ADM1/geoBoundaries-PAK-ADM1.geojson'
-API = "https://www.geoboundaries.org/api/current/gbOpen/PAK/ADM1/"
-MIRROR = "https://raw.githubusercontent.com/wmgeolab/geoBoundaries/main/releaseData/gbOpen/PAK/ADM1/geoBoundaries-PAK-ADM1.geojson"
+MEDIA = "https://media.githubusercontent.com/media/wmgeolab/geoBoundaries/main/releaseData/gbOpen/PAK/ADM1/geoBoundaries-PAK-ADM1.geojson"
+EARTH = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_1_states_provinces.geojson"
+CDN = "https://cdn.jsdelivr.net/gh/wmgeolab/geoBoundaries@main/releaseData/gbOpen/PAK/ADM1/geoBoundaries-PAK-ADM1.geojson"
 
 
 def fetch(url):
-    with urllib.request.urlopen(url, timeout=25) as response:
-        return json.load(response)
+    request = urllib.request.Request(url, headers={"User-Agent":"SPUAS2-Terrain/1.1", "Accept":"application/geo+json,application/json,*/*"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        raw = response.read(55000001)
+    if len(raw)>55000000:
+        raise ValueError("Boundary file exceeds 55 MB")
+    if raw.lstrip().startswith(b"version https://git-lfs"):
+        raise ValueError("Git LFS pointer instead of polygons")
+    if not raw.lstrip().startswith(b"{"):
+        raise ValueError("Server returned non-JSON content")
+    return json.loads(raw)
 
 
-def boundaries():
-    for url in (URL, API, MIRROR):
-        try:
-            data = fetch(url)
-            if url == API:
-                data = fetch(data["gjDownloadURL"])
-            if data.get("features"):
-                return data
-        except (OSError, ValueError, KeyError) as error:
-            print(error)
-    raise SystemExit("Boundary download unavailable. No terrain changed.")
+def prepare(data):
+    features=[]
+    for item in data["features"]:
+        props=item["properties"]
+        country=props.get("shapeGroup") or props.get("adm0_a3") or props.get("ADM0_A3")
+        if country != "PAK":
+            continue
+        name=props.get("shapeName") or props.get("name_en") or props.get("name") or props.get("NAME")
+        if not name:
+            raise ValueError("Missing province name")
+        features.append({"properties":{"shapeName":name},"geometry":item["geometry"]})
+    if not features:
+        raise ValueError("Missing Pakistan province data")
+    return {"features":features}
 
 
 def ring_mask(ring, xs, ys):
@@ -52,6 +63,10 @@ def mask(data, xs, ys):
         key = re.sub("[^a-z]", "", name.lower())
         group = next((s for s in ("punjab","sindh","balochistan","baluchistan","khyberpakhtunkhwa","islamabad")
                       if s in key), None)
+        if key in ("northwestfrontierprovince","nwfp","khyberpakhtoonkhwa"):
+            group="khyberpakhtunkhwa"
+        if key in ("federallyadministeredtribalareas","fata","federaladministeredtribalareas"):
+            group="former-fata"
         if group is None:
             print("Excluded:", name)
             continue
@@ -68,7 +83,7 @@ def mask(data, xs, ys):
             for hole in polygon[1:]:
                 part &= ~ring_mask(hole, xs, ys)
             keep |= part
-    if len(groups) != 5:
+    if len(groups - {"former-fata"}) != 5:
         raise ValueError("Could not identify all five regions. Original preserved.")
     return keep
 
@@ -101,5 +116,28 @@ def apply(path, data):
     print("Updated",path,"| retained",n,"| removed",int(valid.sum())-n,"| backup",original)
 
 
-if __name__ == "__main__":
-    apply(Path("results/Pakistan.asc"), json.loads(Path(sys.argv[1]).read_bytes()) if len(sys.argv)>1 else boundaries())
+def main():
+    path=Path("results/Pakistan.asc")
+    if not path.is_file():
+        raise SystemExit("Run from the SPUAS2 directory containing results/Pakistan.asc")
+    if len(sys.argv)>1:
+        apply(path,prepare(json.loads(Path(sys.argv[1]).read_bytes())))
+        return
+    for url in (MEDIA,EARTH,CDN):
+        print("Trying",url,flush=True)
+        try:
+            data=prepare(fetch(url))
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            print("Download failed:",exc)
+            continue
+        try:
+            apply(path,data)
+        except (ValueError,KeyError,TypeError) as exc:
+            print("Mask rejected:",exc)
+            continue
+        return
+    raise SystemExit("No usable boundaries found. Terrain unchanged.")
+
+
+if __name__=="__main__":
+    main()
