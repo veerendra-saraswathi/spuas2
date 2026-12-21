@@ -70,3 +70,20 @@ Both statistics omit missing readings.
 Replay, pause or drag Sample. Export CSV includes rows through the current
 sample. Missing rows keep the reference with empty reading and error fields
 and valid=0. These parameters are illustrative and have no hardware calibration.
+
+## Synthetic accelerometer test
+
+Open **Tools → SPUAS → Sensor lab → Accelerometer**. This standalone
+fixture leaves the altitude-only ISensor 1.0.0 contract and fleet unchanged.
+The upright stand measures specific force in m/s². With **Ideal** selected,
+check X and Z at zero and Y at +9.80665 during the first two seconds.
+The stand applies one 2 m/s² sine pulse per axis over 2–4 s (X), 5–7 s (Y)
+and 8–10 s (Z). The final two seconds are at rest.
+
+Choose **Example** for illustrative X/Y/Z offsets of +0.12, −0.08 and
++0.05 m/s² and noise SD 0.06 m/s². The same noise sequence is reused
+during replay. Bias and noise edits regenerate the entire trace.
+Mean error is reading minus reference. The statistics include the cursor
+sample. CSV export pauses playback and writes three rows per time point.
+At 12 s there are 301 samples per axis and 903 data rows plus a header.
+The fixture has fixed orientation and no hardware calibration.

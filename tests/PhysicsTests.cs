@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Spuas.PhysicsApi;
+using Spuas.Sensors;
 using Spuas.PhysicsSamples;
 
 class PhysicsTests
@@ -27,6 +28,24 @@ class PhysicsTests
         new Simulation(new Configuration(mass, 1, 10), new BasicAerodynamics(), new ConstantLoad(), sensor);
     static void Main()
     {
+        var accel = new AccelerometerTrial(0,0,0,0);
+        Check(accel.Reference[0,0]==0 && accel.Reference[1,0]==9.80665f && accel.Reference[2,0]==0, "upright rest");
+        for(int axis=0;axis<3;axis++){
+            int begin=(2+3*axis)*25;
+            float rest=axis==1 ? 9.80665f : 0;
+            Check(accel.Reference[axis,begin+12]>rest+1.99 && accel.Reference[axis,begin+38]<rest-1.99 &&
+                accel.Reference[axis,begin+50]==rest && accel.Metrics(axis,300).rms==0, "axis pulse "+axis);
+        }
+        var shifted=new AccelerometerTrial(.25f,-.125f,0,0);
+        Check(Math.Abs(shifted.Metrics(1,300).mean+.125)<1e-6 && shifted.Metrics(2,300).rms==0, "independent offsets");
+        var first=new AccelerometerTrial(0,0,0,.1f);
+        var second=new AccelerometerTrial(0,0,0,.1f);
+        Check(first.Reading[2,40]==second.Reading[2,40] && first.Reading[2,40]!=first.Reading[0,40], "repeatable axis noise");
+        Reject<ArgumentOutOfRangeException>(()=>new AccelerometerTrial(0,0,0,-1), "invalid accelerometer noise");
+        Reject<ArgumentOutOfRangeException>(()=>accel.Metrics(0,301), "accelerometer cursor limit");
+        var output=new System.IO.StringWriter();
+        accel.Export(output,300);
+        Check(output.ToString().Trim().Split('\n').Length==904 && output.ToString().Trim().EndsWith("12.00,Z,0,0,0,0,0"), "903 axis records");
         var clean = new Spuas.Sensors.AltimeterTrial(0, 0, false);
         Check(clean.Metrics(200).rms == 0 && clean.Metrics(200).valid == 201, "ideal reference trace");
         Check(clean.Reference[0]==0 && clean.Reference[100]==10 && clean.Reference[200]==0, "test stand profile");
