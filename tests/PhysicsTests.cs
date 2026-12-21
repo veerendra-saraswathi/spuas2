@@ -27,6 +27,21 @@ class PhysicsTests
         new Simulation(new Configuration(mass, 1, 10), new BasicAerodynamics(), new ConstantLoad(), sensor);
     static void Main()
     {
+        var clean = new Spuas.Sensors.AltimeterTrial(0, 0, false);
+        Check(clean.Metrics(200).rms == 0 && clean.Metrics(200).valid == 201, "ideal reference trace");
+        Check(clean.Reference[0]==0 && clean.Reference[100]==10 && clean.Reference[200]==0, "test stand profile");
+        var offset = new Spuas.Sensors.AltimeterTrial(-.5f, 0, true);
+        var stats = offset.Metrics(200);
+        Check(stats.valid == 181 && Math.Abs(stats.mean+.5)<1e-6 && Math.Abs(stats.rms-.5)<1e-6, "exclude missing readings");
+        Check(float.IsNaN(offset.Reading[90]) && !float.IsNaN(offset.Reading[110]), "gap boundaries");
+        var noisy = new Spuas.Sensors.AltimeterTrial(0, .25f, false);
+        var replay = new Spuas.Sensors.AltimeterTrial(0, .25f, false);
+        Check(noisy.Reading[50]==replay.Reading[50] && noisy.Metrics(200).rms > .1, "repeatable noise");
+        var csv = new System.IO.StringWriter();
+        offset.Export(csv,90);
+        Check(csv.ToString().Trim().EndsWith("9.0,10,,,0,-0.5,0"), "missing values exported as empty fields");
+        Reject<ArgumentOutOfRangeException>(()=>new Spuas.Sensors.SyntheticAltimeter(0,-1), "negative noise");
+        Check(Create(offset.Sensor).Step(new State{Orientation=Quaternion.Identity}, default,.1f).AltitudeM < -.5, "sensor API integration");
         var alt = new IdealAltimeter();
         Reject<NotSupportedException>(() => Create(new Fault { ApiVersion = "1.0.1" }), "reject incompatible patch");
         Reject<NotSupportedException>(() => Create(null), "missing sensor");

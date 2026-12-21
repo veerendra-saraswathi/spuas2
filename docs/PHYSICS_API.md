@@ -50,3 +50,23 @@ Use **Tools → SPUAS → Physics lab → Profile fleet twice** from Edit mode. 
 On macOS, start `bash tools/mac_fleet_limits.sh 36 > /tmp/spuas-limits.csv` just before launch for roughly three minutes of five-second samples. Compare UTC timestamps to each SPUAS timing start and its P4i wall duration. Empty columns indicate unavailable values. These are system limits, not measured clock frequency, GPU utilization or temperature.
 
 Each interval ends when all five cameras have reported a render in one frame. The first starts at the first matched batch. The timing log includes median, p95, p99 and maximum milliseconds, frames over 1/60 s, generation-zero collection count and flags for resizing or losing focus. pollPct measures synchronous telemetry polling including capture after the first batch. plotPct measures the plot refresh function. Neither measures asynchronous GPU work, full UI drawing or file serialization. Record both trials, including slow runs. A PASS checks data and render completion only.
+
+## Synthetic altimeter test
+
+Open **Tools → SPUAS → Sensor lab → Altimeter** in Unity Edit mode.
+A test stand rises from 0 to 10 m, holds, then returns. The 20 s trace
+includes both endpoints at 10 Hz. Blue shows reference height and amber
+shows simulated readings. This standalone fixture uses ISensor 1.0.0 and
+does not modify JSBSim, flight controls or the fleet CSV.
+
+Select **Ideal** at sample 200 for 201 valid readings and zero error.
+**Example** applies a +0.30 m offset and Gaussian noise with 0.15 m
+standard deviation. Noise repeats per sampling interval for playback.
+The fixture omits readings from 9.0 s through 10.9 s, leaving 181 valid
+samples. Missing readings are represented outside the physics interface.
+Mean error is measured minus reference. RMSE is root mean square error.
+Both statistics omit missing readings.
+
+Replay, pause or drag Sample. Export CSV includes rows through the current
+sample. Missing rows keep the reference with empty reading and error fields
+and valid=0. These parameters are illustrative and have no hardware calibration.
