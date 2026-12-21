@@ -114,7 +114,7 @@ internal sealed class SpuasScenarioView : IDisposable
                 wrapMode=TextureWrapMode.Clamp,hideFlags=HideFlags.HideAndDontSave};
             combined.SetPixels32(pixels);combined.Apply(false,true);
         }
-        samples=-1;result=null;
+        samples=-1;
         layer=next;
         mesh.uv=layer==0?heightUV:photoUV;
         paint.mainTexture=layer==0?palette:layer==1?satellite:combined;
@@ -165,7 +165,16 @@ internal sealed class SpuasScenarioView : IDisposable
     }
     readonly double[] timings=new double[30];
     int samples=-1;
-    string result;
+    readonly string[] medians=new string[modes.Length],tails=new string[modes.Length];
+    bool timingRepaint;
+    public bool NeedsTimingRepaint=>Sampling||timingRepaint;
+    void TimingRow(string name,string median,string tail){
+        using(new EditorGUILayout.HorizontalScope()){
+            GUILayout.Label(name,EditorStyles.miniLabel,GUILayout.Width(82));
+            GUILayout.Label(median??"—",EditorStyles.miniLabel,GUILayout.Width(72));
+            GUILayout.Label(tail??"—",EditorStyles.miniLabel,GUILayout.Width(68));
+        }
+    }
     public bool Sampling=>samples>=0;
     void Orbit(float degrees,int probe){
         yaw=Mathf.Repeat(yaw+degrees,360);
@@ -196,10 +205,12 @@ internal sealed class SpuasScenarioView : IDisposable
         }
         using(new EditorGUI.DisabledScope(Sampling)){
             if(GUILayout.Button(Sampling?$"Sampling {samples}/30":"Time 30 preview renders")){
-                samples=0;result=null;refresh=true;
+                samples=0;refresh=true;
             }
         }
-        if(result!=null)GUILayout.Label(result,EditorStyles.wordWrappedMiniLabel);
+        // Reserve the same rows during Layout and Repaint, including the final sample.
+        TimingRow("Last 30","Median ms","P95 ms");
+        for(int i=0;i<modes.Length;i++)TimingRow(modes[i],medians[i],tails[i]);
         GUILayout.Label($"Last Editor render: {renderMs:F1} ms   ·   {terrain.count:N0} cells",EditorStyles.miniLabel);
     }
 
@@ -244,7 +255,9 @@ internal sealed class SpuasScenarioView : IDisposable
             timings[samples++]=renderMs;
             if(samples==timings.Length){
                 Array.Sort(timings);
-                result=$"{modes[layer]} · Editor timing (30 renders)\nMedian {(timings[14]+timings[15])/2:F2} ms   P95 {timings[28]:F2} ms";
+                medians[layer]=((timings[14]+timings[15])/2).ToString("F2");
+                tails[layer]=timings[28].ToString("F2");
+                timingRepaint=true;
                 samples=-1;
             }else refresh=true;
         }
@@ -259,6 +272,7 @@ internal sealed class SpuasScenarioView : IDisposable
         int id=GUIUtility.GetControlID(FocusType.Passive,area);
         var ev=Event.current;
         if(ev.type==EventType.Repaint){
+            timingRepaint=false;
             if(refresh||!image||size!=area.size||flight!=null||hadFlight)Render(area,flight,layout.Count,selected);
             hadFlight=flight!=null;
             GUI.DrawTexture(area,image);

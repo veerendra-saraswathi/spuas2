@@ -192,7 +192,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         }catch(Exception ex){StopFlight();error=ex.Message;}
     }
     void Update(){
-        if(threeD&&!showLog&&scene!=null&&scene.Sampling)Repaint();
+        if(threeD&&!showLog&&scene!=null&&scene.NeedsTimingRepaint)Repaint();
         if(flight!=null){
             try{
                 if(!flight.Complete){
