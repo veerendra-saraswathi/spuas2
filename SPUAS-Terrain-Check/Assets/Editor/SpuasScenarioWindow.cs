@@ -180,7 +180,54 @@ public sealed class SpuasScenarioWindow : EditorWindow
         Debug.Log($"SPUAS scenario | reloaded {layout.Count} objects | {file}");
     }
     Vec Ground(int cell)=>Layout.CellPosition(cell,grid.width,grid.height,grid.step,grid.south,grid.values[cell]);
+    string runDir;
+    readonly System.Text.StringBuilder draws=new System.Text.StringBuilder();
+    double runStart;
+    void StartBenchmark(){
+        if(!ReplaceOK())return;
+        dirty=false;
+        Terrain(Demo);
+        Load(Path.Combine(Folder,"luxembourg-profiles.csv"));
+        threeD=true;
+        string root=Path.GetDirectoryName(Folder);
+        string dir=Path.Combine(Results,"fleet-runs",DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fff")+"-"+Guid.NewGuid().ToString("N").Substring(0,6));
+        Directory.CreateDirectory(dir);
+        var pid=System.Diagnostics.Process.GetCurrentProcess().Id;
+        File.WriteAllLines(Path.Combine(dir,"environment.txt"),new[]{
+            Application.unityVersion,SystemInfo.graphicsDeviceName,SystemInfo.processorType,source});
+        using(var worker=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo{
+            FileName=Path.Combine(root,".venv-jsb/bin/python"),WorkingDirectory=root,
+            Arguments="tools/fleet_run.py "+pid+" \""+dir+"\"",UseShellExecute=false
+        })){}
+        runStart=EditorApplication.timeSinceStartup;
+        BeginFlight();
+        if(flight==null){File.WriteAllText(Path.Combine(dir,"cancelled"),"Startup failed");return;}
+        draws.Clear();
+        draws.AppendLine("elapsed_s,frame,available,width_px,height_px");
+        runDir=dir;
+    }
+    void CaptureDraw(Rect area){
+        if(runDir==null||flight==null||Event.current.type!=EventType.Repaint)return;
+        double elapsed=EditorApplication.timeSinceStartup-runStart;
+        float dpi=EditorGUIUtility.pixelsPerPoint;
+        draws.AppendLine(FormattableString.Invariant($"{elapsed:F7},{flight.Frame},{flight.Available},{Mathf.RoundToInt(area.width*dpi)},{Mathf.RoundToInt(area.height*dpi)}"));
+        if(!flight.Ended||!flight.Complete)return;
+        string dir=runDir;
+        runDir=null;
+        try{
+            File.WriteAllText(Path.Combine(dir,"draws.csv"),draws.ToString());
+            using(var writer=new StreamWriter(Path.Combine(dir,"telemetry.csv")))flight.Log.Export(writer);
+            File.WriteAllText(Path.Combine(dir,"complete"),"29.50 s");
+            Debug.Log("SPUAS benchmark saved in "+dir);
+        }catch(Exception ex){error=ex.Message;}
+        Repaint();
+    }
     void StopFlight(){
+        if(runDir!=null){
+            string dir=runDir;runDir=null;
+            try{File.WriteAllText(Path.Combine(dir,"cancelled"),"Interrupted");}
+            catch(IOException ex){Debug.LogWarning(ex.Message);}
+        }
         showLog=false;flight?.Dispose();flight=null;running=false;accumulator=0;
     }
     void BeginFlight(){
@@ -192,6 +239,9 @@ public sealed class SpuasScenarioWindow : EditorWindow
         }catch(Exception ex){StopFlight();error=ex.Message;}
     }
     void Update(){
+        if(runDir!=null&&EditorApplication.timeSinceStartup-runStart>110){
+            StopFlight();error="Benchmark timed out. Keep the 3D preview visible.";Repaint();return;
+        }
         if(threeD&&!showLog&&scene!=null&&scene.NeedsTimingRepaint)Repaint();
         if(flight!=null){
             try{
@@ -220,6 +270,11 @@ public sealed class SpuasScenarioWindow : EditorWindow
         Repaint();
     }
     void OnGUI(){
+        bool measuring=runDir!=null;
+        if(measuring && GUILayout.Button("Cancel live benchmark")){StopFlight();return;}
+        using(var locked=new EditorGUI.DisabledScope(measuring))DrawBuilder();
+    }
+    void DrawBuilder(){
         using(new EditorGUILayout.HorizontalScope(EditorStyles.toolbar)){
             if(GUILayout.Button("Terrain…",EditorStyles.toolbarButton))Try(()=>Terrain(EditorUtility.OpenFilePanel("ASCII grid","","")));
             if(GUILayout.Button("Regions ▾",EditorStyles.toolbarButton))Try(Regions);
@@ -231,6 +286,10 @@ public sealed class SpuasScenarioWindow : EditorWindow
                     Load(Path.Combine(Folder,"luxembourg-profiles.csv"));
                     threeD=true;
                 });
+                if(GUILayout.Button("Lux benchmark",EditorStyles.toolbarButton)){
+                    try{StartBenchmark();}catch(Exception ex){StopFlight();error=ex.Message;}
+                    GUIUtility.ExitGUI();
+                }
                 if(GUILayout.Button("Save copy",EditorStyles.toolbarButton))Try(Save);
                 if(GUILayout.Button("Open…",EditorStyles.toolbarButton))Try(()=>Load(EditorUtility.OpenFilePanel("Open layout",Folder,"csv")));
                 using(new EditorGUI.DisabledScope(saved==null))
@@ -260,6 +319,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
                 if(layout.Count>0)preview??=layout.Preview(Ground);
                 if(pendingFocus&&probe>=0){scene.FocusCell(probe);pendingFocus=false;}
                 int next=scene.Draw(area,layout,preview,selected,flight,probe:probe,startCell:startCell);
+                CaptureDraw(area);
                 if(next!=selected){selected=next;Repaint();}
             }else DrawMap(area);
             using(var scroll=new EditorGUILayout.ScrollViewScope(inspectorScroll,GUILayout.Width(266),GUILayout.Height(side))){

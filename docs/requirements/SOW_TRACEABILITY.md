@@ -160,3 +160,38 @@ Partial. Unity 6.7 on Mac displayed four selectable 3D models in [the scenario b
 ### 18 December 2026 · §4.4-A geographic initialization
 
 Partial. Four independent JSBSim F450 models reported the expected Luxembourg cell centres and starting elevations of 440, 440, 381 and 352 m. The live run passed 103 C# checks including initial position, rejection of a mismatched location and energy draw. All 34 Python tests passed. Unity reset D4 to 49.6208333° N, 6.0958333° E, 352.00 m and 75.00%. At 0.62 s the ideal charge estimate was 74.57%. The [builder guide](../SCENARIO_BUILDER.md) describes the fixed climb settings, constant local terrain elevation and limits of the energy estimate.
+
+## 22 December 2026 | Mac Editor follow-up
+
+The saved Luxembourg demo displayed four JSBSim profiles through 1,476 common
+frames at 29.50 s. The telemetry panel showed height above the start cell,
+3D speed, climb rate, estimated charge and nearest neighbour distance. The
+landing profile indicated gear contact. Elevation, Satellite and Blend each
+retained a 30-render timing result. The Hyderabad detail grid loaded with
+601 × 601 samples and the named search displayed 504 m at the selected cell.
+
+- 4.1-B remains partial. Offline city lookup and coordinates were observed.
+  Independent geodetic accuracy is open.
+- 4.4-A moves to partial. Loading and terrain selection were observed.
+  Confirm creating, editing, saving and reopening a new layout.
+- 4.4-C and 4.5-A remain partial. Vehicle telemetry is present. Sensor
+  channels and validation are still open.
+- 5-A remains unverified. Preview method timings exclude the full frame.
+  Editor redraw measurements do not establish displayed FPS on target hardware.
+
+### Repeatable capture
+
+In Scenario builder, save changes first. Choose **Lux benchmark** and keep
+the 3D view visible and unchanged until Replay appears. This loads the saved
+four-profile fixture with Elevation. Allow two seconds for summary generation.
+Use the newest directory in results/fleet-runs. Each run includes environment
+details, redraw timestamps and preview dimensions, synchronized telemetry,
+resource samples and a JSON summary. A cancellation is recorded separately.
+
+Editor redraw rate uses the intervals from the first redraw with available
+data through the last redraw. Multiple redraws of one physics state are
+expected. Skipped visible states are distinct from missing telemetry.
+CPU and RSS cover the Unity process only. CPU can exceed 100 percent.
+GPU readings cover each device across applications. Missing counters are
+unavailable. A capture PASS checks log order, count, finite values and draw
+completion. It does not certify flight accuracy, GPU presentation or SoW acceptance.
