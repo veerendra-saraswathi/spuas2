@@ -123,9 +123,34 @@ internal sealed class SpuasScenarioView : IDisposable
     float metresPerPoint;
     double renderMs;
     public void Recenter(){yaw=-24;pitch=50;zoom=1;MoveTo(Vector2.zero);}
+    public void FocusCell(int cell){
+        var matrix=Matrix4x4.Scale(new Vector3(1,relief,1));
+        float height=2.16f*Mathf.Max(1,matrix.MultiplyVector(mesh.bounds.extents).magnitude);
+        var delta=World(ground(cell))-matrix.MultiplyPoint3x4(mesh.bounds.center);
+        var local=Quaternion.Inverse(Quaternion.Euler(pitch,yaw,0))*delta;
+        zoom=5;
+        MoveTo(new Vector2(local.x,-local.y)/height);
+    }
+    void Compass(Rect r){
+        var c=new Vector2(r.xMax-31,48);
+        var north=Quaternion.Inverse(Quaternion.Euler(pitch,yaw,0))*Vector3.forward;
+        var dir=new Vector2(north.x,-north.y).normalized;
+        EditorGUI.DrawRect(new Rect(c.x-28,c.y-28,56,56),new Color(0,0,0,.6f));
+        var old=Handles.color;
+        Handles.color=Color.white;
+        Handles.DrawLine(c-dir*12,c+dir*12,2f);
+        Handles.color=Color.cyan;
+        Handles.DrawLine(c,c+dir*12,3f);
+        Handles.color=old;
+        var n=c+dir*19;
+        GUI.Label(new Rect(n.x-4,n.y-9,16,18),"N",EditorStyles.whiteMiniLabel);
+    }
     public static void Mark(Vector2 point){
         EditorGUI.DrawRect(new Rect(point.x-6,point.y-6,12,12),Color.black);
         EditorGUI.DrawRect(new Rect(point.x-4,point.y-4,8,8),new Color(1,.52f,.10f));
+    }
+    public static void StartMark(Vector2 point){
+        EditorGUI.DrawRect(new Rect(point.x-3,point.y-3,6,6),Color.magenta);
     }
     void ScaleBar(Rect r){
         if(metresPerPoint<=0)return;
@@ -135,7 +160,7 @@ internal sealed class SpuasScenarioView : IDisposable
         float x=r.xMax-120,y=r.yMax-12;
         EditorGUI.DrawRect(new Rect(x-5,y-23,116,32),new Color(0,0,0,.65f));
         EditorGUI.DrawRect(new Rect(x,y,length/metresPerPoint,2),Color.white);
-        GUI.Label(new Rect(x,y-21,110,20),length>=1000?$"≈ {length/1000:G3} km":$"≈ {length:G3} m",EditorStyles.whiteMiniLabel);
+        GUI.Label(new Rect(x,y-21,110,20),length>=1000?$"≈ {length/1000:0.###} km":$"≈ {length:G3} m",EditorStyles.whiteMiniLabel);
     }
     public void Controls(){
         if(layerPath!=null){
@@ -201,7 +226,7 @@ internal sealed class SpuasScenarioView : IDisposable
         return r.center+new Vector2(clip.x*r.width*.5f,-clip.y*r.height*.5f);
     }
 
-    public int Draw(Rect area,Layout layout,SampleFleet fleet,int selected,ScenarioFlight flight,Spuas.Import.RoutePreview route=null,float seconds=0,int probe=-1){
+    public int Draw(Rect area,Layout layout,SampleFleet fleet,int selected,ScenarioFlight flight,Spuas.Import.RoutePreview route=null,float seconds=0,int probe=-1,int startCell=-1){
         int id=GUIUtility.GetControlID(FocusType.Passive,area);
         var ev=Event.current;
         if(ev.type==EventType.Repaint){
@@ -213,7 +238,9 @@ internal sealed class SpuasScenarioView : IDisposable
         var r=new Rect(Vector2.zero,area.size);
         if(ev.type==EventType.Repaint){
             if(probe>=0)Mark(Project(r,ground(probe)));
+            if(startCell>=0)StartMark(Project(r,ground(startCell)));
             ScaleBar(r);
+            Compass(r);
         }
         if(route!=null && ev.type==EventType.Repaint){
             var old=Handles.color;

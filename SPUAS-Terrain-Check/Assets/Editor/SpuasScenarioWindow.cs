@@ -38,13 +38,24 @@ public sealed class SpuasScenarioWindow : EditorWindow
         ("Ettelbruck","49.847,6.104")
     };
     void InspectCell(int cell,string label){
-        probe=-1;
+        pendingFocus=false;probe=-1;
         if(cell<0||cell>=grid.values.Length||double.IsNaN(grid.values[cell])){
             placeMessage="No elevation at this cell.";return;
         }
         probe=cell;
         placeMessage=label;
         Repaint();
+    }
+    int startCell=-1;
+    bool pendingFocus;
+    double DistanceKm(int a,int b){
+        const double rad=Math.PI/180;
+        double Lat(int cell)=>(grid.south+(grid.height-cell/grid.width-.5)*grid.step)*rad;
+        double u=Lat(a),v=Lat(b);
+        double dy=Math.Sin((v-u)/2);
+        double dx=Math.Sin((b%grid.width-a%grid.width)*grid.step*rad/2);
+        double h=dy*dy+Math.Cos(u)*Math.Cos(v)*dx*dx;
+        return 12742.0*Math.Asin(Math.Sqrt(Math.Min(1,h)));
     }
     void PlaceSearch(){
         GUILayout.Label("Find a place",EditorStyles.boldLabel);
@@ -59,7 +70,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
             found++;
             if(GUILayout.Button(item.name,EditorStyles.miniButton)){
                 InspectCell(cell,item.name);
-                scene?.Recenter();
+                pendingFocus=true;Repaint();
             }
         }
         if(found==0)GUILayout.Label("No matching city on this grid.",EditorStyles.miniLabel);
@@ -70,7 +81,15 @@ public sealed class SpuasScenarioWindow : EditorWindow
                 GUILayout.Label($"Elevation  {grid.values[probe]:F0} m  ·  grid sample");
                 GUILayout.Label(grid.Centre(probe),EditorStyles.miniLabel);
             }
-            if(GUILayout.Button("Clear marker")){probe=-1;placeMessage=null;}
+            if(probe>=0 && startCell<0 && GUILayout.Button("Measure from here"))startCell=probe;
+            if(GUILayout.Button("Clear marker")){pendingFocus=false;probe=-1;placeMessage=null;}
+        }
+        if(startCell>=0){
+            GUILayout.Label("Start (magenta)  "+grid.Centre(startCell),EditorStyles.miniLabel);
+            if(probe<0||probe==startCell)
+                GUILayout.Label("Choose another city or right-click in 2D.",EditorStyles.wordWrappedLabel);
+            else GUILayout.Label($"Grid distance ≈ {DistanceKm(startCell,probe):0.##} km",EditorStyles.boldLabel);
+            if(GUILayout.Button("End measurement"))startCell=-1;
         }
     }
     string source, error, saved, layerPath;
@@ -137,7 +156,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         if(map)DestroyImmediate(map);
         map=new Texture2D(g.width,g.height,TextureFormat.RGBA32,false){filterMode=FilterMode.Point};
         map.SetPixels32(pixels);map.Apply(false,true);
-        probe=-1;placeMessage=null;place="";inspectorScroll=Vector2.zero;
+        pendingFocus=false;probe=-1;startCell=-1;placeMessage=null;place="";inspectorScroll=Vector2.zero;
         grid=g;source=Path.GetFileName(path);
         layerPath=Path.Combine(Results,"satellite",stamp.ToLowerInvariant()+".png");
         EditorPrefs.SetString(RegionKey,path);
@@ -238,7 +257,8 @@ public sealed class SpuasScenarioWindow : EditorWindow
             }else if(threeD){
                 scene??=new SpuasScenarioView(grid,Ground,layerPath);
                 if(layout.Count>0)preview??=layout.Preview(Ground);
-                int next=scene.Draw(area,layout,preview,selected,flight,probe:probe);
+                if(pendingFocus&&probe>=0){scene.FocusCell(probe);pendingFocus=false;}
+                int next=scene.Draw(area,layout,preview,selected,flight,probe:probe,startCell:startCell);
                 if(next!=selected){selected=next;Repaint();}
             }else DrawMap(area);
             using(var scroll=new EditorGUILayout.ScrollViewScope(inspectorScroll,GUILayout.Width(266),GUILayout.Height(side))){
@@ -325,6 +345,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         float scale=Mathf.Min(area.width/grid.width,area.height/grid.height);
         Rect r=new Rect(0,0,grid.width*scale,grid.height*scale){center=area.center};
         GUI.DrawTexture(r,map);
+        if(startCell>=0)SpuasScenarioView.StartMark(new Vector2(r.x+(startCell%grid.width+.5f)*scale,r.y+(startCell/grid.width+.5f)*scale));
         if(probe>=0)SpuasScenarioView.Mark(new Vector2(r.x+(probe%grid.width+.5f)*scale,r.y+(probe/grid.width+.5f)*scale));
         var ev=Event.current;
         if(area.Contains(ev.mousePosition)&&(ev.type==EventType.DragUpdated||ev.type==EventType.DragPerform)&&DragAndDrop.paths.Length==1){
