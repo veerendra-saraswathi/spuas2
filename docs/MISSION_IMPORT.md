@@ -12,3 +12,18 @@ This read-only importer accepts a subset of the [QGC WPL plain-text format](http
 - The schematic uses approximate local coordinates. Longitude spans above 180 degrees show only the table. Points connected in file order do not establish a flyable path. The preview neither changes the scene nor executes a mission.
 
 Run `bash tools/test_physics.sh` from the repository root for the C# checks. The bundled file is synthetic. Compatibility with a representative client-exported Mission Planner file remains to be checked.
+
+## 3D terrain review
+
+In the same window select **3D demo** for the synthetic Luxembourg route.
+Press **Play**, drag the timeline to inspect a segment, and drag the map to orbit.
+Switch to **Waypoint table** for original values. The 3D overlay supports up to
+2,048 points on the bundled grid. It uses a local projection, cell elevations
+for frame 10, and an explicitly supplied home elevation for frame 3. Enable
+**Use home elevation**, enter metres above mean sea level and press **Apply**.
+Frame 0 is already MSL. The display accepts resolved elevations from -1,000
+to 30,000 metres. Outside and missing cells at waypoints are rejected.
+
+A yellow cursor interpolates in file order for five seconds per leg. This is
+presentation time. The overlay does not check intervening terrain, simulate
+vehicle dynamics, evaluate command parameters or control the fleet.

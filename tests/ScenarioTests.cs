@@ -17,6 +17,21 @@ static class ScenarioTests
         var fingerprint=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.IO.File.ReadAllBytes(gridFile)));
         var demo=new Layout(fingerprint,data.ToArray()).Decode(System.IO.File.ReadAllText("scenarios/luxembourg-demo.csv"));
         Vector3 Cell(int cell)=>Layout.CellPosition(cell,95,90,1.0/120,49.44166666666666,data[cell]);
+        var waypoints=Spuas.Import.Mission.Load("examples/luxembourg-review.txt");
+        Spuas.Import.RoutePreview Route(Spuas.Import.Waypoint[] items,double? home=null)=>
+            new Spuas.Import.RoutePreview(items,95,90,5.741666666666666,49.44166666666666,1.0/120,data.ToArray(),home);
+        var route=Route(waypoints);
+        check(route.Duration==15 && route.At(-1)==route.Positions[0] && route.At(17)==route.Positions[3],"preview time bounds");
+        check(Vector3.Distance(route.At(0),Cell(2118)+Vector3.UnitY*120)<.01f,"route absolute altitude");
+        check(Vector3.Distance(route.At(5),Cell(4012)+Vector3.UnitY*125)<.01f,"route terrain reference");
+        check(Vector3.Distance(route.At(10),Cell(6502)+Vector3.UnitY*180)<.01f,"route third point");
+        check(Vector3.Distance(route.At(15),Cell(4615)+Vector3.UnitY*159)<.01f,"route fourth point");
+        check(Vector3.Distance(route.At(2.5f),(route.At(0)+route.At(5))/2)<.01f,"preview interpolation");
+        var relative=Spuas.Import.Mission.Load("examples/preview-mission.txt");
+        Reject<FormatException>(()=>Route(relative),"home required");
+        check(Route(relative,300).At(5).Y==320,"explicit home MSL");
+        Reject<FormatException>(()=>new Spuas.Import.RoutePreview(waypoints,1,1,0,0,1,new double[1]),"outside terrain");
+        Reject<FormatException>(()=>new Spuas.Import.RoutePreview(waypoints,1,1,5,49,2,new[]{double.NaN}),"missing terrain");
         ScenarioFlight NewFlight()=>new ScenarioFlight(demo,Cell,95,90,1.0/120,49.44166666666666,5.741666666666666);
         double[] latitudes={50.00416666667,49.8375,49.7875,49.62083333333};
         double[] longitudes={5.97916666667,5.92916666667,6.20416666667,6.09583333333};

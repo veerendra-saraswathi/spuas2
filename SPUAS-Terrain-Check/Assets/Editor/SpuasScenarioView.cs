@@ -100,7 +100,7 @@ internal sealed class SpuasScenarioView : IDisposable
         return r.center+new Vector2(clip.x*r.width*.5f,-clip.y*r.height*.5f);
     }
 
-    public int Draw(Rect area,Layout layout,SampleFleet fleet,int selected,ScenarioFlight flight){
+    public int Draw(Rect area,Layout layout,SampleFleet fleet,int selected,ScenarioFlight flight,Spuas.Import.RoutePreview route=null,float seconds=0){
         int id=GUIUtility.GetControlID(FocusType.Passive,area);
         var ev=Event.current;
         if(ev.type==EventType.Repaint){
@@ -110,7 +110,24 @@ internal sealed class SpuasScenarioView : IDisposable
         }
         GUI.BeginGroup(area);
         var r=new Rect(Vector2.zero,area.size);
-        GUI.Label(new Rect(9,5,r.width-18,23),$"Height ×{relief:0}    /    {(flight==null?"Vehicle symbols enlarged":"F450 models enlarged and raised")}",EditorStyles.whiteLabel);
+        if(route!=null && ev.type==EventType.Repaint){
+            var old=Handles.color;
+            Handles.color=new Color(.22f,.93f,1);
+            var points=route.Positions;
+            for(int i=1;i<points.Length;i++)
+                Handles.DrawLine(Project(r,points[i-1]),Project(r,points[i]),3f);
+            Handles.color=old;
+            for(int i=0;i<points.Length;i++){
+                var mark=Project(r,points[i]);
+                EditorGUI.DrawRect(new Rect(mark.x-4,mark.y-4,8,8),Color.cyan);
+                if(points.Length<=24 || i==selected)
+                    GUI.Label(new Rect(mark.x+6,mark.y-20,65,20),"#"+i,EditorStyles.whiteLabel);
+            }
+            var cursor=Project(r,route.At(seconds));
+            EditorGUI.DrawRect(new Rect(cursor.x-7,cursor.y-7,14,14),Color.black);
+            EditorGUI.DrawRect(new Rect(cursor.x-5,cursor.y-5,10,10),Color.yellow);
+        }
+        GUI.Label(new Rect(9,5,r.width-18,23),$"Height ×{relief:0}    /    {(route!=null?"Waypoint overlay":flight==null?"Vehicle symbols enlarged":"F450 models enlarged and raised")}",EditorStyles.whiteLabel);
         for(int i=0;i<layout.Count;i++){
             if(flight!=null){
                 var pos=flight.Position(i);

@@ -87,3 +87,44 @@ namespace Spuas.Import
         }
     }
 }
+
+namespace Spuas.Import
+{
+    // Presentation time only. No flight controller, terrain clearance or speed model.
+    public sealed class RoutePreview
+    {
+        public const int SecondsPerLeg=5;
+        public readonly System.Numerics.Vector3[] Positions;
+        public float Duration=>(Positions.Length-1)*SecondsPerLeg;
+
+        public RoutePreview(Waypoint[] points,int width,int height,double west,double south,
+            double step,double[] elevations,double? homeMsl=null)
+        {
+            if(points.Length==0 || points.Length>2048)
+                throw new FormatException("3D preview supports 1 to 2048 points.");
+            Positions=new System.Numerics.Vector3[points.Length];
+            double east=111195*Math.Cos((south+height*step/2)*Math.PI/180);
+            foreach(var w in points){
+                double x=(w.Longitude-west)/step,z=(w.Latitude-south)/step;
+                if(x<0||x>=width||z<0||z>=height)
+                    throw new FormatException($"Waypoint {w.Index} is outside the Luxembourg grid.");
+                double ground=elevations[(height-1-(int)z)*width+(int)x];
+                if(double.IsNaN(ground)||double.IsInfinity(ground))throw new FormatException($"Waypoint {w.Index} has no terrain data.");
+                double reference=w.Frame==0?0:w.Frame==10?ground:
+                    homeMsl??throw new FormatException("Set home elevation in metres MSL for home-relative points.");
+                double altitude=reference+w.Altitude;
+                if(!(altitude>=-1000 && altitude<=30000))
+                    throw new FormatException($"Waypoint {w.Index} is outside the preview altitude range.");
+                Positions[w.Index]=new System.Numerics.Vector3((float)((x-width*.5)*step*east),
+                    (float)altitude,(float)((z-height*.5)*step*111195));
+            }
+        }
+
+        public System.Numerics.Vector3 At(float seconds)
+        {
+            float progress=Math.Max(0,Math.Min(Duration,seconds))/SecondsPerLeg;
+            int i=(int)progress;
+            return System.Numerics.Vector3.Lerp(Positions[i],Positions[Math.Min(i+1,Positions.Length-1)],progress-i);
+        }
+    }
+}

@@ -3,10 +3,73 @@ using System.IO;
 using UnityEditor;
 using UnityEngine;
 using Spuas.Import;
+using Spuas.Scenarios;
+using Grid=SpuasMapPanel.Grid;
 
 public sealed class SpuasMissionWindow : EditorWindow
 {
     Waypoint[] points;
+    SpuasScenarioView view;
+    RoutePreview route;
+    Layout empty;
+    bool terrain,playing,hasHome;
+    float home,seconds;
+    double last;
+    string notice;
+    void OnDisable(){view?.Dispose();view=null;route=null;playing=false;}
+    void Update(){
+        if(!playing||route==null)return;
+        double now=EditorApplication.timeSinceStartup;
+        seconds=Mathf.Min(route.Duration,seconds+(float)(now-last));
+        last=now;
+        selected=Mathf.Min(points.Length-1,(int)(seconds/RoutePreview.SecondsPerLeg));
+        if(seconds>=route.Duration)playing=false;
+        Repaint();
+    }
+    void Build(){
+        playing=false;route=null;notice=null;
+        try{
+            var g=Grid.Read(Path.Combine(Application.dataPath,"Editor","Luxembourg.asc.txt"));
+            route=new RoutePreview(points,g.width,g.height,g.west,g.south,g.step,g.values,hasHome?(double?)home:null);
+            empty=new Layout("preview",g.values);
+            view??=new SpuasScenarioView(g,i=>Layout.CellPosition(i,g.width,g.height,g.step,g.south,g.values[i]));
+        }catch(Exception ex) when(ex is IOException || ex is FormatException || ex is ArgumentException || ex is UnauthorizedAccessException){
+            route=null;notice=ex.Message;
+        }
+    }
+    void TerrainTab(){
+        if(Array.Exists(points,w=>w.Frame==3)){
+            using(new EditorGUILayout.HorizontalScope()){
+                EditorGUI.BeginChangeCheck();
+                hasHome=GUILayout.Toggle(hasHome,"Use home elevation (m MSL)");
+                home=EditorGUILayout.FloatField(home);
+                if(EditorGUI.EndChangeCheck()){playing=false;route=null;notice="Apply the new home reference to refresh the preview.";}
+                if(GUILayout.Button("Apply"))Build();
+            }
+        }
+        if(notice!=null)EditorGUILayout.HelpBox(notice,MessageType.Warning);
+        if(route==null)return;
+        view.Controls();
+        var area=GUILayoutUtility.GetRect(100,180,GUILayout.ExpandWidth(true),GUILayout.ExpandHeight(true));
+        float side=Mathf.Min(area.width,area.height);
+        view.Draw(new Rect(area.center.x-side/2,area.y,side,side),empty,null,selected,null,route,seconds);
+        using(new EditorGUILayout.HorizontalScope()){
+            using(new EditorGUI.DisabledScope(route.Duration==0)){
+                if(GUILayout.Button(playing?"Pause":seconds>=route.Duration?"Replay":"Play",GUILayout.Width(70))){
+                    if(seconds>=route.Duration){seconds=0;selected=0;}
+                    playing=!playing;last=EditorApplication.timeSinceStartup;
+                }
+                if(GUILayout.Button("Reset",GUILayout.Width(60))){playing=false;seconds=0;selected=0;}
+                EditorGUI.BeginChangeCheck();
+                float next=GUILayout.HorizontalSlider(seconds,0,Mathf.Max(1,route.Duration));
+                if(EditorGUI.EndChangeCheck()){
+                    playing=false;seconds=next;selected=(int)(seconds/RoutePreview.SecondsPerLeg);
+                }
+            }
+            GUILayout.Label($"{seconds:F1} / {route.Duration:F1} s",GUILayout.Width(114));
+        }
+        GUILayout.Label($"#{selected}    {route.At(seconds).Y:F1} m MSL    •    5 s per leg, illustrative only. No clearance checks.");
+    }
     string source, error;
     Vector2 scroll;
     int selected;
@@ -24,10 +87,11 @@ public sealed class SpuasMissionWindow : EditorWindow
     void Read(string path)
     {
         if(string.IsNullOrEmpty(path))return;
-        points=null; error=null; selected=0; scroll=Vector2.zero;
+        route=null;notice=null;seconds=0;playing=false;hasHome=false;points=null; error=null; selected=0; scroll=Vector2.zero;
         source=Path.GetFileName(path);
         try {
             points=Mission.Load(path);
+            if(terrain)Build();
             Debug.Log($"SPUAS WPL | {source} | {points.Length} waypoints | preview only");
         }
         catch(Exception e) when(e is IOException || e is FormatException || e is ArgumentException || e is UnauthorizedAccessException)
@@ -41,12 +105,21 @@ public sealed class SpuasMissionWindow : EditorWindow
             if(GUILayout.Button("Open mission…",EditorStyles.toolbarButton))
                 Read(EditorUtility.OpenFilePanel("Open QGC WPL 110",Path.GetDirectoryName(Demo),""));
             if(GUILayout.Button("Load example",EditorStyles.toolbarButton))Read(Demo);
+            if(GUILayout.Button("3D demo",EditorStyles.toolbarButton)){
+                terrain=true;Read(Path.Combine(Path.GetDirectoryName(Demo),"luxembourg-review.txt"));
+            }
             GUILayout.FlexibleSpace();
             GUILayout.Label("Read-only   /   QGC WPL 110",EditorStyles.miniLabel);
         }
         GUILayout.Label(source??"Choose a file",EditorStyles.boldLabel);
         if(error!=null)EditorGUILayout.HelpBox(error,MessageType.Error);
         if(points==null)return;
+        bool next=GUILayout.Toolbar(terrain?1:0,new[]{"Waypoint table","3D terrain"})==1;
+        if(next!=terrain){
+            terrain=next;playing=false;
+            if(terrain){seconds=selected*RoutePreview.SecondsPerLeg;Build();}
+        }
+        if(terrain){TerrainTab();return;}
         GUILayout.Label($"{points.Length} waypoints    /    North up    /    Local schematic",EditorStyles.miniLabel);
         Rect map=GUILayoutUtility.GetRect(100,150,GUILayout.ExpandWidth(true));
         if(Event.current.type==EventType.Repaint)DrawMap(map);
