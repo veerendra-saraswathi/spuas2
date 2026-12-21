@@ -1,10 +1,13 @@
 using UnityEngine;
 using UnityEditor;
 using Spuas.Sensors;
-using Trial = Spuas.Sensors.AccelerometerTrial;
+using Trial = Spuas.Sensors.AxisTrial;
 
 public sealed class SpuasAccelerometerLab : EditorWindow
 {
+    [SerializeField] bool angular;
+    string Unit=>angular?"°/s":"m/s²";
+    float BiasLimit=>angular?5:1;
     Vector3 bias=new Vector3(.12f,-.08f,.05f);
     float noise=.06f;
     int frame=Trial.Last;
@@ -15,12 +18,30 @@ public sealed class SpuasAccelerometerLab : EditorWindow
     static readonly Color Blue=new Color(.25f,.84f,1), Amber=new Color(1,.69f,.22f);
 
     [MenuItem("Tools/SPUAS/Sensor lab/Accelerometer")]
-    static void Open(){
-        var w=GetWindow<SpuasAccelerometerLab>("Accelerometer");
+    static void Open()=>SelectLab(false);
+    [MenuItem("Tools/SPUAS/Sensor lab/Gyroscope")]
+    static void OpenGyro()=>SelectLab(true);
+    static void SelectLab(bool gyro){
+        var w=GetWindow<SpuasAccelerometerLab>();
+        w.titleContent=new GUIContent(gyro?"Gyroscope":"Accelerometer");
+        if(w.angular!=gyro){
+            w.angular=gyro;
+            w.running=false;
+            w.frame=Trial.Last;
+            w.Example();
+        }
+        w.Repaint();
         w.minSize=new Vector2(530,510);
     }
     void OnEnable(){running=false;Build();}
-    void Build()=>trial=new Trial(bias.x,bias.y,bias.z,noise);
+    void Example(){
+        bias=angular?new Vector3(.8f,-.5f,.3f):new Vector3(.12f,-.08f,.05f);
+        noise=angular?.35f:.06f;
+        Build();
+    }
+    void Build()=>trial=angular
+        ?(Trial)new GyroscopeTrial(bias.x,bias.y,bias.z,noise)
+        :new AccelerometerTrial(bias.x,bias.y,bias.z,noise);
     void Update(){
         if(!running)return;
         int next=Mathf.Clamp((int)((EditorApplication.timeSinceStartup-start)*Trial.Hz),0,Trial.Last);
@@ -29,18 +50,18 @@ public sealed class SpuasAccelerometerLab : EditorWindow
     }
     void OnGUI(){
         GUILayout.Space(6);
-        GUILayout.Label("Accelerometer   /   Upright test stand   /   25 Hz",EditorStyles.boldLabel);
-        GUILayout.Label("Specific force in m/s². At rest Y reads +9.81. Each axis moves in turn.",EditorStyles.miniLabel);
+        GUILayout.Label(angular?"Gyroscope   /   Rotating test stand   /   25 Hz":"Accelerometer   /   Upright test stand   /   25 Hz",EditorStyles.boldLabel);
+        GUILayout.Label(angular?"Angular rate in °/s. Each axis turns forward and back, then stops.":"Specific force in m/s². At rest Y reads +9.81. Each axis moves in turn.",EditorStyles.miniLabel);
         EditorGUI.BeginChangeCheck();
         using(new EditorGUILayout.HorizontalScope()){
             GUILayout.Label("Bias",GUILayout.Width(44));
             for(int a=0;a<3;a++){
                 GUILayout.Label("XYZ"[a].ToString(),GUILayout.Width(14));
                 float value=EditorGUILayout.FloatField(bias[a],GUILayout.MinWidth(50));
-                if(float.IsFinite(value))bias[a]=Mathf.Clamp(value,-1,1);
+                if(float.IsFinite(value))bias[a]=Mathf.Clamp(value,-BiasLimit,BiasLimit);
             }
         }
-        noise=EditorGUILayout.Slider("Noise SD (m/s²)",noise,0,.5f);
+        noise=EditorGUILayout.Slider($"Noise SD ({Unit})",noise,0,angular?2f:.5f);
         if(EditorGUI.EndChangeCheck()){
             if(!float.IsFinite(noise))noise=0;
             Build();
@@ -53,10 +74,10 @@ public sealed class SpuasAccelerometerLab : EditorWindow
             }
             if(GUILayout.Button("Reset")){running=false;frame=0;}
             if(GUILayout.Button("Ideal")){bias=Vector3.zero;noise=0;Build();}
-            if(GUILayout.Button("Example")){bias=new Vector3(.12f,-.08f,.05f);noise=.06f;Build();}
+            if(GUILayout.Button("Example"))Example();
             if(GUILayout.Button("Export CSV")){
                 running=false;
-                string path=EditorUtility.SaveFilePanel("Export through current sample","","accelerometer.csv","csv");
+                string path=EditorUtility.SaveFilePanel("Export through current sample","",angular?"gyroscope.csv":"accelerometer.csv","csv");
                 if(!string.IsNullOrEmpty(path)){
                     try{using var writer=new System.IO.StreamWriter(path);trial.Export(writer,frame);}
                     catch(System.Exception ex){ShowNotification(new GUIContent(ex.Message));}
@@ -69,7 +90,7 @@ public sealed class SpuasAccelerometerLab : EditorWindow
         Rect area=GUILayoutUtility.GetRect(300,290,GUILayout.ExpandWidth(true),GUILayout.ExpandHeight(true));
         if(Event.current.type==EventType.Repaint)
             for(int axis=0;axis<3;axis++)Chart(new Rect(area.x,area.y+axis*area.height/3,area.width,area.height/3-3),axis);
-        GUILayout.Label("Errors and CSV cover the trace through the cursor. Bias range ±1 m/s².",EditorStyles.miniLabel);
+        GUILayout.Label($"Errors and CSV cover the trace through the cursor. Bias range ±{BiasLimit} {Unit}.",EditorStyles.miniLabel);
     }
     void Chart(Rect r,int a){
         EditorGUI.DrawRect(r,new Color(.04f,.08f,.13f));
@@ -77,14 +98,15 @@ public sealed class SpuasAccelerometerLab : EditorWindow
         GUI.Label(new Rect(r.x+8,r.y+2,r.width-10,20),
             $"{"XYZ"[a]}     Ref  {trial.Reference[a,frame]:F2}     Read  {trial.Reading[a,frame]:F2}     Mean error  {metrics.mean:F3}     RMSE  {metrics.rms:F3}",EditorStyles.whiteMiniLabel);
         Rect p=new Rect(r.x+48,r.y+26,r.width-72,r.height-48);
-        float centre=a==1?Trial.Gravity:0;
+        float centre=!angular&&a==1?Trial.Gravity:0;
+        float scale=angular?10:1;
         float X(int i)=>p.x+p.width*i/Trial.Last;
-        float Y(float v)=>p.center.y-(v-centre)*p.height/10;
+        float Y(float v)=>p.center.y-(v-centre)*p.height/(10*scale);
         Color old=Handles.color;
         Handles.color=new Color(1,1,1,.18f);
         for(int k=-4;k<=4;k+=4){
-            float y=Y(centre+k);
-            GUI.Label(new Rect(r.x+4,y-9,43,18),$"{centre+k:F2}",EditorStyles.whiteMiniLabel);
+            float y=Y(centre+k*scale);
+            GUI.Label(new Rect(r.x+4,y-9,43,18),$"{centre+k*scale:0.##}",EditorStyles.whiteMiniLabel);
             Handles.DrawLine(new Vector3(p.x,y),new Vector3(p.xMax,y));
         }
         for(int t=0;t<=12;t+=3){

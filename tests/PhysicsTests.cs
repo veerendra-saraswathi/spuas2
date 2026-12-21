@@ -28,6 +28,21 @@ class PhysicsTests
         new Simulation(new Configuration(mass, 1, 10), new BasicAerodynamics(), new ConstantLoad(), sensor);
     static void Main()
     {
+        var gyro = new GyroscopeTrial(0,0,0,0);
+        for(int axis=0;axis<3;axis++){
+            int tick=(2+3*axis)*25;
+            Check(gyro.Reading[axis,0]==0 && gyro.Reading[axis,300]==0 && gyro.Metrics(axis,300).rms==0, "gyro zero "+axis);
+            Check(gyro.Reference[axis,tick+12]>29.9 && gyro.Reference[axis,tick+38]<-29.9 &&
+                gyro.Reference[(axis+1)%3,tick+12]==0, "gyro direction and isolation "+axis);
+        }
+        var gyroBias=new GyroscopeTrial(1,-.5f,0,0);
+        Check(Math.Abs(gyroBias.Metrics(1,300).mean+.5)<1e-6 && gyroBias.Metrics(0,300).rms>.99,"gyro signed bias");
+        var gyroNoise=new GyroscopeTrial(0,0,0,.35f);
+        Check(gyroNoise.Metrics(2,300).rms>.1 && gyroNoise.Reading[2,99]==new GyroscopeTrial(0,0,0,.35f).Reading[2,99],"gyro noise replay");
+        var gyroCsv=new System.IO.StringWriter();
+        gyro.Export(gyroCsv,25);
+        Check(gyroCsv.ToString().Contains("reference_deg_s") && gyroCsv.ToString().Trim().Split('\n').Length==79,"gyro units and partial export");
+        Reject<ArgumentOutOfRangeException>(()=>new GyroscopeTrial(0,0,0,float.NaN),"gyro invalid noise");
         var accel = new AccelerometerTrial(0,0,0,0);
         Check(accel.Reference[0,0]==0 && accel.Reference[1,0]==9.80665f && accel.Reference[2,0]==0, "upright rest");
         for(int axis=0;axis<3;axis++){

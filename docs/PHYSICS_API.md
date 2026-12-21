@@ -87,3 +87,21 @@ Mean error is reading minus reference. The statistics include the cursor
 sample. CSV export pauses playback and writes three rows per time point.
 At 12 s there are 301 samples per axis and 903 data rows plus a header.
 The fixture has fixed orientation and no hardware calibration.
+
+## Synthetic gyroscope test
+
+Choose **Tools → SPUAS → Sensor lab → Gyroscope**. The gyroscope and
+accelerometer share one window. Switching instruments restores the selected
+example. Export any readings you want to keep before switching.
+
+The 12-second rotating stand shows angular rate in degrees per second.
+In **Ideal**, all three axes start and end at zero. X turns during seconds
+2–4, Y during 5–7 and Z during 8–10. Each sine cycle reverses direction
+halfway through. Its nominal amplitude is 30 °/s. The 25 Hz samples fall
+just short of the peaks. Check zero RMSE on all three channels.
+
+**Example** adds X/Y/Z offsets of +0.8, −0.5 and +0.3 °/s with repeatable
+Gaussian noise of 0.35 °/s standard deviation. Adjust offsets independently.
+CSV columns use deg_s for angular rate. Export at 12 s for 903 data rows.
+This fixed test waveform is independent of vehicle state. It has no
+hardware calibration, temperature model or sensor fusion.
