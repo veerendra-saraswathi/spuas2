@@ -26,7 +26,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
     Layout layout;
     SampleFleet preview;
     int selected=-1;
-    string source, error, saved;
+    string source, error, saved, layerPath;
     bool dirty, running;
     double last, accumulator;
     static string Results => Path.Combine(Path.GetDirectoryName(Folder),"results");
@@ -91,6 +91,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         map=new Texture2D(g.width,g.height,TextureFormat.RGBA32,false){filterMode=FilterMode.Point};
         map.SetPixels32(pixels);map.Apply(false,true);
         grid=g;source=Path.GetFileName(path);
+        layerPath=Path.Combine(Results,"satellite",stamp.ToLowerInvariant()+".png");
         EditorPrefs.SetString(RegionKey,path);
         threeD=true;
         layout=new Layout(stamp,g.values);saved=null;selected=-1;Changed(false);
@@ -187,7 +188,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
             if(showLog&&flight!=null){
                 selected=panel.Draw(area,flight,layout,selected);
             }else if(threeD){
-                scene??=new SpuasScenarioView(grid,Ground);
+                scene??=new SpuasScenarioView(grid,Ground,layerPath);
                 if(layout.Count>0)preview??=layout.Preview(Ground);
                 int next=scene.Draw(area,layout,preview,selected,flight);
                 if(next!=selected){selected=next;Repaint();}

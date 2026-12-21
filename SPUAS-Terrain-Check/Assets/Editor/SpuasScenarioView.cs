@@ -13,6 +13,13 @@ internal sealed class SpuasScenarioView : IDisposable
     readonly Mesh mesh;
     readonly Material paint;
     readonly Texture2D palette;
+    readonly Vector2[] heightUV,photoUV;
+    readonly string layerPath;
+    readonly Grid terrain;
+    Texture2D satellite,combined;
+    int layer;
+    string layerError;
+    static readonly string[] modes={"Elevation","Satellite","Blend"};
     readonly Func<int,Vec> ground;
     readonly float mid,scale;
     float yaw=-24,pitch=50,relief=24;
@@ -36,9 +43,9 @@ internal sealed class SpuasScenarioView : IDisposable
     Vector2 size;
     Matrix4x4 projection;
 
-    public SpuasScenarioView(Grid grid,Func<int,Vec> cellPosition)
+    public SpuasScenarioView(Grid grid,Func<int,Vec> cellPosition,string imagery=null)
     {
-        ground=cellPosition;
+        ground=cellPosition;terrain=grid;layerPath=imagery;
         var faces=SpuasMapPanel.Topology(grid,out var cells,out _);
         mid=(float)((grid.min+grid.max)*.5);
         scale=1000f/Mathf.Max(1,(float)(grid.step*111195*Math.Max(grid.width,grid.height)));
@@ -58,7 +65,10 @@ internal sealed class SpuasScenarioView : IDisposable
             var n=normals[i];n.y/=16;
             uv[i].y=Mathf.Clamp01(Vector3.Dot(n.normalized,sun));
         }
-        mesh.uv=uv;
+        mesh.uv=heightUV=uv;
+        photoUV=new Vector2[cells.Length];
+        for(int i=0;i<cells.Length;i++)
+            photoUV[i]=new Vector2((cells[i]%grid.width+.5f)/grid.width,1-(cells[i]/grid.width+.5f)/grid.height);
         palette=new Texture2D(128,32,TextureFormat.RGBA32,false){wrapMode=TextureWrapMode.Clamp,hideFlags=HideFlags.HideAndDontSave};
         for(int y=0;y<32;y++)for(int x=0;x<128;x++){
             var color=Color.Lerp(new Color(.04f,.36f,.38f),new Color(.9f,.91f,.55f),x/127f)*(.46f+.54f*y/31f);
@@ -68,7 +78,55 @@ internal sealed class SpuasScenarioView : IDisposable
         paint=new Material(Shader.Find("Unlit/Texture")){hideFlags=HideFlags.HideAndDontSave,mainTexture=palette};
     }
 
+    void SetLayer(int next){
+        layerError=null;
+        if(next!=0 && !satellite){
+            if(!System.IO.File.Exists(layerPath)){
+                layerError="Run python3 tools/overview_layers.py, then select Satellite again.";
+                return;
+            }
+            var tex=new Texture2D(2,2,TextureFormat.RGBA32,false){
+                wrapMode=TextureWrapMode.Clamp,hideFlags=HideFlags.HideAndDontSave};
+            try{
+                if(!tex.LoadImage(System.IO.File.ReadAllBytes(layerPath)) ||
+                   tex.width*terrain.height!=tex.height*terrain.width || tex.width>2048 || tex.height>2048)
+                    throw new System.IO.IOException("Invalid overview image.");
+                satellite=tex;
+            }catch(Exception ex){
+                UnityEngine.Object.DestroyImmediate(tex);
+                layerError=ex.Message;return;
+            }
+        }
+        if(next==2 && !combined){
+            int w=satellite.width,h=satellite.height;
+            var pixels=satellite.GetPixels32();
+            for(int y=0;y<h;y++){
+                int row=terrain.height-1-y*terrain.height/h;
+                for(int x=0;x<w;x++){
+                    double v=terrain.values[row*terrain.width+x*terrain.width/w];
+                    if(double.IsNaN(v))continue;
+                    float t=(float)((v-terrain.min)/Math.Max(1,terrain.max-terrain.min));
+                    var tint=Color.Lerp(new Color(.04f,.36f,.38f),new Color(.9f,.91f,.55f),t);
+                    pixels[y*w+x]=Color.Lerp(pixels[y*w+x],tint,.35f);
+                }
+            }
+            combined=new Texture2D(w,h,TextureFormat.RGBA32,false){
+                wrapMode=TextureWrapMode.Clamp,hideFlags=HideFlags.HideAndDontSave};
+            combined.SetPixels32(pixels);combined.Apply(false,true);
+        }
+        layer=next;
+        mesh.uv=layer==0?heightUV:photoUV;
+        paint.mainTexture=layer==0?palette:layer==1?satellite:combined;
+        refresh=true;GUI.changed=true;
+    }
+
     public void Controls(){
+        if(layerPath!=null){
+            int next=GUILayout.Toolbar(layer,modes);
+            if(next!=layer)SetLayer(next);
+            if(layerError!=null)EditorGUILayout.HelpBox(layerError,MessageType.Warning);
+            if(layer!=0)GUILayout.Label("NASA GIBS · historical imagery",EditorStyles.miniLabel);
+        }
         using(new EditorGUILayout.HorizontalScope()){
             if(GUILayout.Button("True scale")){relief=1;refresh=true;}
             if(GUILayout.Button("Relief ×24")){relief=24;refresh=true;}
@@ -193,6 +251,8 @@ internal sealed class SpuasScenarioView : IDisposable
         return selected;
     }
     public void Dispose(){
+        if(satellite)UnityEngine.Object.DestroyImmediate(satellite);
+        if(combined)UnityEngine.Object.DestroyImmediate(combined);
         renderer.Cleanup();drone.Dispose();
         UnityEngine.Object.DestroyImmediate(mesh);
         UnityEngine.Object.DestroyImmediate(paint);
