@@ -27,14 +27,22 @@ def request_for(path):
     params=dict(SERVICE="WMS",VERSION="1.1.1",REQUEST="GetMap",
                 LAYERS="BlueMarble_ShadedRelief_Bathymetry",STYLES="",
                 SRS="EPSG:4326",BBOX=box,WIDTH=size[0],HEIGHT=size[1],FORMAT="image/png")
+    if path.name=="Hyderabad-Detail.asc":
+        params.update(LAYERS="MODIS_Terra_CorrectedReflectance_TrueColor",TIME="2022-01-15")
     return BASE+"?"+urlencode(params,safe=",:/"),size
 
 
-def verify(data,size):
+def verify(data,size,detail=False):
     if data[:8]!=b"\x89PNG\r\n\x1a\n" or struct.unpack(">II",data[16:24])!=size:
         raise ValueError("Expected a matching NASA PNG")
     with Image.open(BytesIO(data)) as image:
         image.verify()
+    if not detail:
+        return
+    with Image.open(BytesIO(data)) as image:
+        rgba=image.convert("RGBA")
+        if rgba.getchannel("A").getextrema()[0]<255 or rgba.convert("L").getextrema()[0]==rgba.convert("L").getextrema()[1]:
+            raise ValueError("Missing or blank satellite coverage")
 
 
 def cache(root,path):
@@ -43,6 +51,7 @@ def cache(root,path):
     directory.mkdir(parents=True,exist_ok=True)
     dest=directory/(digest+".png")
     url,size=request_for(path)
+    detail=path.name=="Hyderabad-Detail.asc"
     if path==root/LUX and (root/TERRA).is_file():
         data=(root/TERRA).read_bytes()
         if hashlib.sha256(data).hexdigest()!="1af59cfc658bb97b9cefce97bf25f51e16dd3ed51236143d4cb0cecdb6fe8ca0":
@@ -50,12 +59,12 @@ def cache(root,path):
         size=(760,720)
     else:
         if dest.exists():
-            verify(dest.read_bytes(),size)
+            verify(dest.read_bytes(),size,detail)
             print("Cached:",path.name)
             return
         with urlopen(url,timeout=90) as response:
             data=response.read(24000000)
-    verify(data,size)
+    verify(data,size,detail)
     with tempfile.NamedTemporaryFile(dir=directory,delete=False) as f:
         f.write(data)
     Path(f.name).replace(dest)
@@ -64,7 +73,7 @@ def cache(root,path):
 
 if __name__=="__main__":
     failures=[]
-    for rel in [Path("results/India-Composite.asc"),LUX,Path("results/India.asc"),Path("results/Pakistan.asc")]:
+    for rel in [Path("results/Hyderabad-Detail.asc"),Path("results/India-Composite.asc"),LUX,Path("results/India.asc"),Path("results/Pakistan.asc")]:
         if not (ROOT/rel).is_file():
             continue
         try:

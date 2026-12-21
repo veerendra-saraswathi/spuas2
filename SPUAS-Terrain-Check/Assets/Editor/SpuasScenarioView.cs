@@ -114,6 +114,7 @@ internal sealed class SpuasScenarioView : IDisposable
                 wrapMode=TextureWrapMode.Clamp,hideFlags=HideFlags.HideAndDontSave};
             combined.SetPixels32(pixels);combined.Apply(false,true);
         }
+        samples=-1;result=null;
         layer=next;
         mesh.uv=layer==0?heightUV:photoUV;
         paint.mainTexture=layer==0?palette:layer==1?satellite:combined;
@@ -123,12 +124,12 @@ internal sealed class SpuasScenarioView : IDisposable
     float metresPerPoint;
     double renderMs;
     public void Recenter(){yaw=-24;pitch=50;zoom=1;MoveTo(Vector2.zero);}
-    public void FocusCell(int cell){
+    public void FocusCell(int cell,float magnification=5){
         var matrix=Matrix4x4.Scale(new Vector3(1,relief,1));
         float height=2.16f*Mathf.Max(1,matrix.MultiplyVector(mesh.bounds.extents).magnitude);
         var delta=World(ground(cell))-matrix.MultiplyPoint3x4(mesh.bounds.center);
         var local=Quaternion.Inverse(Quaternion.Euler(pitch,yaw,0))*delta;
-        zoom=5;
+        zoom=magnification;
         MoveTo(new Vector2(local.x,-local.y)/height);
     }
     void Compass(Rect r){
@@ -162,12 +163,26 @@ internal sealed class SpuasScenarioView : IDisposable
         EditorGUI.DrawRect(new Rect(x,y,length/metresPerPoint,2),Color.white);
         GUI.Label(new Rect(x,y-21,110,20),length>=1000?$"≈ {length/1000:0.###} km":$"≈ {length:G3} m",EditorStyles.whiteMiniLabel);
     }
-    public void Controls(){
+    readonly double[] timings=new double[30];
+    int samples=-1;
+    string result;
+    public bool Sampling=>samples>=0;
+    void Orbit(float degrees,int probe){
+        yaw=Mathf.Repeat(yaw+degrees,360);
+        if(probe>=0 && zoom>1)FocusCell(probe,zoom);
+        refresh=true;GUI.changed=true;
+    }
+    public void Controls(int probe=-1,bool hyderabad=false){
         if(layerPath!=null){
             int next=GUILayout.Toolbar(layer,modes);
             if(next!=layer)SetLayer(next);
             if(layerError!=null)EditorGUILayout.HelpBox(layerError,MessageType.Warning);
-            if(layer!=0)GUILayout.Label("NASA GIBS · historical imagery",EditorStyles.miniLabel);
+            if(layer!=0)GUILayout.Label(hyderabad?"NASA Terra MODIS · 15 Jan 2022":"NASA GIBS · historical imagery",EditorStyles.miniLabel);
+        }
+        using(new EditorGUILayout.HorizontalScope()){
+            if(GUILayout.Button("Orbit −15°"))Orbit(-15,probe);
+            if(GUILayout.Button("North up"))Orbit(-yaw,probe);
+            if(GUILayout.Button("Orbit +15°"))Orbit(15,probe);
         }
         using(new EditorGUILayout.HorizontalScope()){
             if(GUILayout.Button("True scale")){relief=1;refresh=true;}
@@ -179,6 +194,12 @@ internal sealed class SpuasScenarioView : IDisposable
             float next=Mathf.Round(GUILayout.HorizontalSlider(relief,1,40));
             if(next!=relief){relief=next;refresh=true;}
         }
+        using(new EditorGUI.DisabledScope(Sampling)){
+            if(GUILayout.Button(Sampling?$"Sampling {samples}/30":"Time 30 preview renders")){
+                samples=0;result=null;refresh=true;
+            }
+        }
+        if(result!=null)GUILayout.Label(result,EditorStyles.wordWrappedMiniLabel);
         GUILayout.Label($"Last Editor render: {renderMs:F1} ms   ·   {terrain.count:N0} cells",EditorStyles.miniLabel);
     }
 
@@ -219,6 +240,14 @@ internal sealed class SpuasScenarioView : IDisposable
         }finally{image=renderer.EndPreview();}
         renderMs=(EditorApplication.timeSinceStartup-started)*1000;
         size=r.size;refresh=false;
+        if(Sampling){
+            timings[samples++]=renderMs;
+            if(samples==timings.Length){
+                Array.Sort(timings);
+                result=$"{modes[layer]} · Editor timing (30 renders)\nMedian {(timings[14]+timings[15])/2:F2} ms   P95 {timings[28]:F2} ms";
+                samples=-1;
+            }else refresh=true;
+        }
     }
 
     Vector2 Project(Rect r,Vec p){

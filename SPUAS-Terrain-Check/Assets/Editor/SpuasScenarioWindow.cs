@@ -192,6 +192,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
         }catch(Exception ex){StopFlight();error=ex.Message;}
     }
     void Update(){
+        if(threeD&&!showLog&&scene!=null&&scene.Sampling)Repaint();
         if(flight!=null){
             try{
                 if(!flight.Complete){
@@ -272,7 +273,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
                     }
                 }else if(threeD){
                     GUILayout.Label("Scroll to zoom. Shift-drag to pan. Drag to orbit. Click a label to select.",EditorStyles.wordWrappedLabel);
-                    scene.Controls();
+                    scene.Controls(probe,source=="Hyderabad-Detail.asc");
                 }else GUILayout.Label("Click terrain to add. Click a marker to select. Shift-click to move the selection. Drop an ASCII grid to change terrain.",EditorStyles.wordWrappedLabel);
                 if(selected>=0)Inspector();
                 if(!showLog){GUILayout.Space(6);PlaceSearch();}
