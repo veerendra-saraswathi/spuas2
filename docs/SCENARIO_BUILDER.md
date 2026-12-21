@@ -44,3 +44,18 @@ playback position, ordered by time then vehicle. At 29.50 s four vehicles
 give 5,904 data rows plus a header. The nearest ID and distance are empty
 for one vehicle. Coordinates are geodetic degrees. Orientation is the
 simulator's roll, pitch and heading in degrees. Contact is a gear flag.
+
+## Region selection
+
+Save any edited layout before applying updates. Run `python3 tools/india_terrain.py`
+from the repository with NumPy and Pillow installed. An optional local masked
+GeoTIFF or ZIP can replace the download. The output is results/India.asc.
+The Scenario builder's Regions menu discovers results/*.asc on each opening,
+except files ending in -original.asc. It also includes the bundled Luxembourg
+terrain. Terrain… opens another compatible grid. The last opened path is stored
+per project. Each switch starts a fresh layout. Saved layouts require their
+original terrain fingerprint. Lux demo still uses Luxembourg.
+
+This is a coarse standalone overview. Regions are displayed one at a time.
+Source masking determines coverage and may leave edge gaps. The separate
+mission preview retains its Luxembourg fixture.

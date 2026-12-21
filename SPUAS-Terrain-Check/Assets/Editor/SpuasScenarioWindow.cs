@@ -29,7 +29,32 @@ public sealed class SpuasScenarioWindow : EditorWindow
     string source, error, saved;
     bool dirty, running;
     double last, accumulator;
-    static string Pakistan => Path.Combine(Path.GetDirectoryName(Folder),"results","Pakistan.asc");
+    static string Results => Path.Combine(Path.GetDirectoryName(Folder),"results");
+    static string Pakistan => Path.Combine(Results,"Pakistan.asc");
+    static string India => Path.Combine(Results,"India.asc");
+    string RegionKey=>"SPUAS.Region."+Application.dataPath;
+    void Regions(){
+        var menu=new GenericMenu();
+        void Add(string path){
+            var name=Path.GetFileNameWithoutExtension(path);
+            if(name.EndsWith(".asc",StringComparison.OrdinalIgnoreCase))name=Path.GetFileNameWithoutExtension(name);
+            menu.AddItem(new GUIContent(name),path==EditorPrefs.GetString(RegionKey),()=>{
+                Try(()=>Terrain(path));
+                Repaint();
+            });
+        }
+        Add(Demo);
+        if(Directory.Exists(Results)){
+            var files=Directory.GetFiles(Results,"*.asc");
+            Array.Sort(files,StringComparer.OrdinalIgnoreCase);
+            foreach(var file in files){
+                if(file.EndsWith("-original.asc",StringComparison.OrdinalIgnoreCase))continue;
+                Add(file);
+            }
+        }
+        if(!File.Exists(India))menu.AddDisabledItem(new GUIContent("India (import required)"));
+        menu.ShowAsContext();
+    }
     static string Demo => Path.Combine(Application.dataPath,"Editor","Luxembourg.asc.txt");
     static string Folder => Path.GetFullPath(Path.Combine(Application.dataPath,"../../scenarios"));
 
@@ -40,8 +65,8 @@ public sealed class SpuasScenarioWindow : EditorWindow
         w.Show();
     }
     void OnEnable(){
-        Try(()=>Terrain(File.Exists(Pakistan)?Pakistan:Demo));
-        if(source=="Pakistan.asc")threeD=true;
+        var previous=EditorPrefs.GetString(RegionKey);
+        Try(()=>Terrain(File.Exists(previous)?previous:File.Exists(India)?India:File.Exists(Pakistan)?Pakistan:Demo));
     }
     void OnDisable(){StopFlight();scene?.Dispose();scene=null;if(map)DestroyImmediate(map);running=false;}
     void Try(Action action){
@@ -66,6 +91,8 @@ public sealed class SpuasScenarioWindow : EditorWindow
         map=new Texture2D(g.width,g.height,TextureFormat.RGBA32,false){filterMode=FilterMode.Point};
         map.SetPixels32(pixels);map.Apply(false,true);
         grid=g;source=Path.GetFileName(path);
+        EditorPrefs.SetString(RegionKey,path);
+        threeD=true;
         layout=new Layout(stamp,g.values);saved=null;selected=-1;Changed(false);
     }
     void Changed(bool modified=true){StopFlight();dirty=modified;preview=null;running=false;accumulator=0;Repaint();}
@@ -126,11 +153,7 @@ public sealed class SpuasScenarioWindow : EditorWindow
     void OnGUI(){
         using(new EditorGUILayout.HorizontalScope(EditorStyles.toolbar)){
             if(GUILayout.Button("Terrain…",EditorStyles.toolbarButton))Try(()=>Terrain(EditorUtility.OpenFilePanel("ASCII grid","","")));
-            if(GUILayout.Button("Pakistan",EditorStyles.toolbarButton))Try(()=>{
-                if(!File.Exists(Pakistan))throw new IOException("Run python3 tools/pakistan_terrain.py first.");
-                Terrain(Pakistan);
-                if(source=="Pakistan.asc")threeD=true;
-            });
+            if(GUILayout.Button("Regions ▾",EditorStyles.toolbarButton))Try(Regions);
             if(layout!=null){
                 if(GUILayout.Button("Lux demo",EditorStyles.toolbarButton))Try(()=>{
                     if(!ReplaceOK())return;

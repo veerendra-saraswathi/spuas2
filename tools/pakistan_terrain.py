@@ -12,7 +12,7 @@ from PIL import Image
 URL = "https://geodata.ucdavis.edu/geodata/elv/PAK_elv_msk.zip"
 
 
-def grid(blob):
+def grid(blob, country="PAK"):
     if blob.startswith(b"PK"):
         with zipfile.ZipFile(io.BytesIO(blob)) as z:
             files = [f for f in z.infolist() if f.filename.lower().endswith(".tif")]
@@ -28,7 +28,10 @@ def grid(blob):
         if codes.get(2048)!=4326 or codes.get(1025,1)!=1 or 34264 in tags or sx<=0 or not math.isclose(sx,sy,rel_tol=1e-6):
             raise ValueError("Expected a north-up WGS84 pixel-area DEM with square cells")
         west, north = x-i*sx, y+j*sy
-        if not (59<west<63 and 36<north<39 and 74<west+sx*im.width<80 and 22<north-sy*im.height<26):
+        if country=="IND":
+            if not (66<west<71 and 34<north<40 and 95<west+sx*im.width<100 and 5<north-sy*im.height<10):
+                raise ValueError("Expected country-wide India coverage")
+        elif country!="PAK" or not (59<west<63 and 36<north<39 and 74<west+sx*im.width<80 and 22<north-sy*im.height<26):
             raise ValueError("Expected country-wide Pakistan coverage")
         if im.width*im.height>16000000 or len(im.getbands())!=1:
             raise ValueError("Expected one coarse elevation band")
@@ -49,6 +52,17 @@ def grid(blob):
     return np.where(count, np.rint(means), -32768),west,north-h*step,step
 
 
+def write_grid(path, result):
+    rows,x,y,step=result
+    h,w=rows.shape
+    path.parent.mkdir(exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w",dir=path.parent,delete=False) as f:
+        f.write(f"ncols {w}\nnrows {h}\nxllcorner {x}\nyllcorner {y}\ncellsize {step}\nNODATA_value -32768\n")
+        np.savetxt(f,rows,fmt="%d")
+    Path(f.name).replace(path)
+    print(path.stem,"terrain ready:",path.resolve(),w,h)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source",nargs="?",type=Path,help="Local masked Pakistan GeoTIFF or ZIP")
@@ -58,15 +72,7 @@ def main():
     else:
         with urllib.request.urlopen(URL,timeout=60) as f:
             data=f.read(64000001)
-    rows,x,y,step=grid(data)
-    h,w=rows.shape
-    path=Path("results/Pakistan.asc")
-    path.parent.mkdir(exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w",dir=path.parent,delete=False) as f:
-        f.write(f"ncols {w}\nnrows {h}\nxllcorner {x}\nyllcorner {y}\ncellsize {step}\nNODATA_value -32768\n")
-        np.savetxt(f,rows,fmt="%d")
-    Path(f.name).replace(path)
-    print("Pakistan terrain ready:",path.resolve(),w,h)
+    write_grid(Path("results/Pakistan.asc"), grid(data))
 
 
 if __name__=="__main__":
